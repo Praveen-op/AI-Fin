@@ -1,0 +1,210 @@
+"""Tamil-to-English pre-pipeline converter for Google STT & Tamil voice transcripts."""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+from typing import Any
+
+from app.services.extractor import TAMIL_NUMBER_VALUES
+
+TAMIL_TRANSLATION_MAP: dict[str, str] = {
+    # Pronouns & verbs
+    "நான்": "",
+    "எனக்கு": "",
+    "இன்னைக்கு": "today",
+    "இன்று": "today",
+    "நேற்று": "yesterday",
+    "நேத்து": "yesterday",
+    "முந்தாநாள்": "day before yesterday",
+    "நாளை": "tomorrow",
+    "வாங்கினேன்": "bought",
+    "வாங்கியது": "bought",
+    "வாங்கி": "bought",
+    "கொடுத்தேன்": "paid",
+    "கட்டினேன்": "paid",
+    "செலவு": "spent",
+    "செய்தேன்": "",
+    "பண்ணேன்": "",
+    "வந்தது": "received",
+    "கிடைத்தது": "received",
+    "சேர்": "add",
+    # Currency & postpositions
+    "ரூபாய்க்கு": "rupees",
+    "ரூபாய்": "rupees",
+    "ரூ": "rupees",
+    "க்கு": "",
+    "க்காக": "",
+    "இல்": "",
+    "உக்கு": "",
+    "லிருந்து": "",
+    "இருந்து": "",
+    # Income
+    "சம்பளம்": "salary",
+    "வருமானம்": "income",
+    "வரவு": "income",
+    "போனஸ்": "bonus",
+    "ரீபண்ட்": "refund",
+    # Produce & Groceries
+    "பீன்ஸ்": "beans",
+    "கேரட்": "carrot",
+    "தக்காளி": "tomato",
+    "உருளைக்கிழங்கு": "potato",
+    "வெங்காயம்": "onion",
+    "முட்டைகோஸ்": "cabbage",
+    "கத்திரிக்காய்": "brinjal",
+    "வெண்டைக்காய்": "okra",
+    "இஞ்சி": "ginger",
+    "பூண்டு": "garlic",
+    "காய்கறி": "vegetables",
+    "காய்கறிகள்": "vegetables",
+    "பழம்": "fruits",
+    "பழங்கள்": "fruits",
+    "ஆப்பிள்": "apple",
+    "வாழைப்பழம்": "banana",
+    "கீரை": "spinach",
+    "மளிகை": "groceries",
+    "பால்": "milk",
+    "அரிசி": "rice",
+    "முட்டை": "eggs",
+    "சர்க்கரை": "sugar",
+    "எண்ணெய்": "oil",
+    "மீன்": "fish",
+    "கோழி": "chicken",
+    "ரொட்டி": "bread",
+    "சூப்பர்மார்க்கெட்": "supermarket",
+    # Dining
+    "காபி": "coffee",
+    "டீ": "tea",
+    "தேநீர்": "tea",
+    "சாப்பாடு": "meal",
+    "உணவு": "food",
+    "பிரியாணி": "biryani",
+    "தோசை": "dosa",
+    "இட்லி": "idli",
+    "ஹோட்டல்": "restaurant",
+    # Transport
+    "ஆட்டோ": "auto",
+    "பஸ்": "bus",
+    "பேருந்து": "bus",
+    "ரயில்": "train",
+    "மெட்ரோ": "metro",
+    "பெட்ரோல்": "petrol",
+    "டீசல்": "diesel",
+    "கார்": "cab",
+    "கேப்": "cab",
+    # Housing & Utilities
+    "வாடகை": "rent",
+    "மின்சாரம்": "electricity",
+    "கரண்ட்": "electricity",
+    "தண்ணீர்": "water",
+    "இன்டர்நெட்": "internet",
+    "ரீசார்ஜ்": "recharge",
+    # Healthcare / Shopping / Education
+    "மருந்து": "medicine",
+    "மருத்துவமனை": "hospital",
+    "டாக்டர்": "doctor",
+    "பார்மசி": "pharmacy",
+    "துணி": "clothes",
+    "ஷாப்பிங்": "shopping",
+    "புத்தகம்": "book",
+    "சினிமா": "movie",
+    "படம்": "movie",
+}
+
+# Common Tamil suffix stripping for nouns (e.g. பீன்ஸ்க்கு -> பீன்ஸ், பால்ல -> பால்)
+_TAMIL_CASE_SUFFIXES = ("க்கு", "க்காக", "இல்", "உக்கு", "லிருந்து", "இருந்து")
+
+
+def contains_tamil(text: str) -> bool:
+    """Return True if text contains any Tamil Unicode block characters (U+0B80..U+0BFF)."""
+    return any("\u0B80" <= ch <= "\u0BFF" for ch in (text or ""))
+
+
+def _strip_tamil_case_suffix(word: str) -> str:
+    if word in TAMIL_TRANSLATION_MAP or word in TAMIL_NUMBER_VALUES:
+        return word
+    for suf in _TAMIL_CASE_SUFFIXES:
+        if word.endswith(suf) and len(word) > len(suf) + 1:
+            stem = word[: -len(suf)]
+            if stem in TAMIL_TRANSLATION_MAP or stem in TAMIL_NUMBER_VALUES:
+                return stem
+    return word
+
+
+def _rule_based_tamil_to_english(text: str) -> str:
+    """Convert Tamil/Tanglish financial phrases deterministically into English."""
+    raw_tokens = [t.strip(".,!?") for t in re.split(r"\s+", text.strip()) if t.strip(".,!?")]
+    out_tokens: list[str] = []
+    i = 0
+    while i < len(raw_tokens):
+        tok = _strip_tamil_case_suffix(raw_tokens[i])
+        low = tok.lower()
+
+        # Combine contiguous Tamil number words (e.g. ஐந்நூறு -> 500, இரண்டு ஆயிரம் -> 2000)
+        if low in TAMIL_NUMBER_VALUES:
+            j = i
+            total = 0
+            while j < len(raw_tokens):
+                nxt = _strip_tamil_case_suffix(raw_tokens[j]).lower()
+                if nxt not in TAMIL_NUMBER_VALUES:
+                    break
+                val = TAMIL_NUMBER_VALUES[nxt]
+                if val in (1000, 100000) and 0 < total < val:
+                    total *= val
+                else:
+                    total += val
+                j += 1
+            if total > 0:
+                out_tokens.append(str(total))
+                i = j
+                continue
+
+        if tok in TAMIL_TRANSLATION_MAP:
+            mapped = TAMIL_TRANSLATION_MAP[tok]
+            if mapped:
+                out_tokens.append(mapped)
+        elif low in TAMIL_TRANSLATION_MAP:
+            mapped = TAMIL_TRANSLATION_MAP[low]
+            if mapped:
+                out_tokens.append(mapped)
+        else:
+            out_tokens.append(tok)
+        i += 1
+
+    # Normalize spacing & reorder slightly for cleaner downstream item extraction
+    cleaned = re.sub(r"\s+", " ", " ".join(out_tokens)).strip()
+    return cleaned or text
+
+
+def translate_tamil_to_english(text: str, use_external: bool = True) -> dict[str, Any]:
+    """
+    Convert Tamil text to English before passing it to the Unified Pipeline.
+    Uses deep_translator (Google Translate) if installed and online, with offline dictionary fallback.
+    """
+    src = (text or "").strip()
+    if not src:
+        return {"english_text": "", "translation_engine": "none"}
+
+    if not contains_tamil(src):
+        # Still normalize Tanglish tokens if present
+        norm = _rule_based_tamil_to_english(src)
+        return {"english_text": norm, "translation_engine": "tanglish-normalizer"}
+
+    if use_external and importlib.util.find_spec("deep_translator") is not None:
+        try:
+            from deep_translator import GoogleTranslator  # type: ignore
+
+            translated = GoogleTranslator(source="ta", target="en").translate(src)
+            if isinstance(translated, str) and translated.strip():
+                return {
+                    "english_text": translated.strip(),
+                    "translation_engine": "google-translate",
+                }
+        except Exception:
+            pass
+
+    return {
+        "english_text": _rule_based_tamil_to_english(src),
+        "translation_engine": "tamil-en-dictionary",
+    }

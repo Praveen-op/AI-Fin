@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinTrack AI — Smart Personal Finance</title>
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
+</head>
+<body>
+  <!-- Auth Gate -->
+  <section id="auth-view" class="auth-shell">
+    <div class="auth-card">
+      <div class="brand-row">
+        <div class="brand-logo">FT</div>
+        <div>
+          <h1>FinTrack AI</h1>
+          <p class="muted">Unified Receipt, Voice &amp; Rule-Driven Finance</p>
+        </div>
+      </div>
+
+      <div class="tab-strip">
+        <button id="tab-login" class="tab-btn active" type="button">Sign In</button>
+        <button id="tab-register" class="tab-btn" type="button">Create Account</button>
+      </div>
+
+      <form id="login-form" class="stack">
+        <label>
+          <span>Email</span>
+          <input id="login-email" type="email" required placeholder="you@example.com" />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="login-password" type="password" required placeholder="••••••••" />
+        </label>
+        <button class="btn btn-primary" type="submit">Sign In</button>
+      </form>
+
+      <form id="register-form" class="stack hidden">
+        <label>
+          <span>Full Name</span>
+          <input id="reg-name" type="text" required placeholder="Alex Morgan" />
+        </label>
+        <label>
+          <span>Email</span>
+          <input id="reg-email" type="email" required placeholder="you@example.com" />
+        </label>
+        <label>
+          <span>Password (min 6 chars)</span>
+          <input id="reg-password" type="password" minlength="6" required placeholder="••••••••" />
+        </label>
+        <label>
+          <span>Preferred Currency</span>
+          <select id="reg-currency">
+            <option value="INR">INR (₹ Indian Rupee)</option>
+            <option value="USD" selected>USD ($ US Dollar)</option>
+            <option value="EUR">EUR (€ Euro)</option>
+          </select>
+        </label>
+        <button class="btn btn-primary" type="submit">Create Account</button>
+      </form>
+
+      <div id="auth-error" class="alert alert-error hidden"></div>
+    </div>
+  </section>
+
+  <!-- Main SPA Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo">FT</div>
+        <div>
+          <h2>FinTrack AI</h2>
+          <span id="db-mode-badge" class="badge badge-neutral">Checking...</span>
+        </div>
+      </div>
+
+      <nav class="nav-links">
+        <button class="nav-btn active" data-view="dashboard" type="button">Dashboard</button>
+        <button class="nav-btn" data-view="ingest" type="button">Capture &amp; Add</button>
+        <button class="nav-btn" data-view="confirmations" type="button">
+          Confirmations
+          <span id="pending-badge" class="pill-count hidden">0</span>
+        </button>
+        <button class="nav-btn" data-view="transactions" type="button">Transactions</button>
+        <button class="nav-btn" data-view="categories" type="button">Rules &amp; Categories</button>
+        <button class="nav-btn" data-view="settings" type="button">Settings</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div id="user-name-label" class="user-name">User</div>
+          <div id="user-email-label" class="user-email muted"></div>
+        </div>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- View: Dashboard & Analytics -->
+      <section id="view-dashboard" class="view">
+        <header class="page-header">
+          <div>
+            <h1>Financial Dashboard</h1>
+            <p class="muted">Monthly cashflow, category distribution, and budget health</p>
+          </div>
+          <div class="header-actions">
+            <input id="dashboard-month" type="month" />
+            <button id="refresh-dashboard-btn" class="btn btn-secondary" type="button">Refresh</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid">
+          <article class="kpi-card">
+            <span class="kpi-label">Monthly Income</span>
+            <strong id="kpi-income" class="kpi-value positive">$0.00</strong>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Monthly Expenses</span>
+            <strong id="kpi-expense" class="kpi-value negative">$0.00</strong>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Net Savings</span>
+            <strong id="kpi-savings" class="kpi-value">$0.00</strong>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Savings Rate</span>
+            <strong id="kpi-rate" class="kpi-value">0%</strong>
+          </article>
+        </div>
+
+        <div class="charts-grid">
+          <article class="card">
+            <div class="card-header">
+              <h3>6-Month Cashflow</h3>
+              <span class="muted">Income vs Expense</span>
+            </div>
+            <canvas id="cashflow-canvas" width="620" height="280"></canvas>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>Spending by Category</h3>
+              <span class="muted">Selected Month</span>
+            </div>
+            <div class="donut-layout">
+              <canvas id="category-canvas" width="260" height="260"></canvas>
+              <div id="category-legend" class="legend-list"></div>
+            </div>
+          </article>
+        </div>
+
+        <div class="two-col">
+          <article class="card">
+            <div class="card-header">
+              <h3>Monthly Category Budgets</h3>
+            </div>
+            <form id="budget-form" class="inline-form">
+              <select id="budget-category" required></select>
+              <input id="budget-limit" type="number" step="0.01" min="1" placeholder="Monthly limit ($)" required />
+              <button class="btn btn-primary btn-sm" type="submit">Set Budget</button>
+            </form>
+            <div id="budgets-list" class="stack-sm"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>Top Merchants &amp; Subcategories</h3>
+            </div>
+            <div id="top-merchants-list" class="stack-sm"></div>
+            <hr class="divider" />
+            <div id="top-subcategories-list" class="stack-sm"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- View: Capture & Add (Manual, OCR, Voice) -->
+      <section id="view-ingest" class="view hidden">
+        <header class="page-header">
+          <div>
+            <h1>Capture &amp; Add Transactions</h1>
+            <p class="muted">All channels flow through the Unified Extraction, Classification &amp; Dedup Pipeline</p>
+          </div>
+          <div id="engine-pills" class="engine-pills"></div>
+        </header>
+
+        <div class="three-col">
+          <!-- Manual Entry -->
+          <!-- 1. Voice Capture -->
+          <article class="card">
+            <h3>Voice Capture (Google STT / Whisper)</h3>
+            <div class="stack">
+              <label>
+                <span>Voice Language</span>
+                <select id="voice-language-select">
+                  <option value="ta">Tamil (தமிழ்)</option>
+                  <option value="en">English</option>
+                </select>
+              </label>
+              <div class="mic-controls">
+                <button id="mic-record-btn" class="btn btn-primary" type="button">Start Mic Recording</button>
+                <button id="mic-stop-btn" class="btn btn-danger hidden" type="button">Stop &amp; Transcribe</button>
+              </div>
+              <div id="mic-wave" class="mic-wave hidden" aria-live="polite">
+                <span class="rec-dot"></span>
+                <div class="wave-bars" id="mic-wave-bars">
+                  <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+                  <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+                  <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+                  <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+                </div>
+                <span id="mic-wave-label" class="muted">Listening...</span>
+              </div>
+              <div id="mic-status" class="muted">Ready to record from microphone</div>
+
+              <form id="voice-file-form" class="stack">
+                <label>
+                  <span>Or Upload Audio File (.wav, .mp3, .webm, .m4a)</span>
+                  <input id="voice-file-input" type="file" accept="audio/*" required />
+                </label>
+                <button class="btn btn-secondary" type="submit">Transcribe Audio File</button>
+              </form>
+
+              <hr class="divider" />
+
+              <form id="voice-text-form" class="stack">
+                <label>
+                  <span>Transcript Fallback (Spoken Phrase)</span>
+                  <textarea id="voice-text-input" rows="3" placeholder="Spent 500 rupees on carrot / கேரட் 500 ரூபாய் வாங்கினேன்"></textarea>
+                </label>
+                <button class="btn btn-secondary" type="submit">Parse Voice Transcript</button>
+              </form>
+            </div>
+          </article>
+
+          <!-- 2. OCR Receipt Capture -->
+          <article class="card">
+            <h3>OCR Receipt Upload (OCRia-nano 1.5 + LiteParse)</h3>
+            <form id="ocr-file-form" class="stack">
+              <label>
+                <span>Receipt Image, PDF, or Text File</span>
+                <input id="ocr-file-input" type="file" accept="image/*,.pdf,.txt,.md" required />
+              </label>
+              <button class="btn btn-primary" type="submit">Parse Receipt File</button>
+            </form>
+
+            <hr class="divider" />
+
+            <form id="ocr-text-form" class="stack">
+              <label>
+                <span>Or Paste Receipt Text / Markdown</span>
+                <textarea id="ocr-text-input" rows="5" placeholder="Starbucks Coffee&#10;Iced Oat Latte 6.25&#10;Croissant 4.50&#10;Total: $10.75&#10;Date: 2026-12-13"></textarea>
+              </label>
+              <button class="btn btn-secondary" type="submit">Run OCR Text Pipeline</button>
+            </form>
+          </article>
+
+          <!-- 3. Manual Entry -->
+          <article class="card">
+            <h3>Manual Entry</h3>
+            <form id="manual-form" class="stack">
+              <div class="two-col-tight">
+                <label>
+                  <span>Type</span>
+                  <select id="manual-type">
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Amount (<span class="currency-sym">$</span>)</span>
+                  <input id="manual-amount" type="number" step="0.01" min="0.01" required placeholder="24.50" />
+                </label>
+              </div>
+              <label>
+                <span>Merchant / Payee</span>
+                <input id="manual-merchant" type="text" placeholder="Starbucks, Employer..." />
+              </label>
+              <label>
+                <span>Item / Title</span>
+                <input id="manual-item" type="text" placeholder="Iced Latte, Monthly Salary..." />
+              </label>
+              <div class="two-col-tight">
+                <label>
+                  <span>Date</span>
+                  <input id="manual-date" type="date" />
+                </label>
+                <label>
+                  <span>Category (optional override)</span>
+                  <select id="manual-category">
+                    <option value="">Auto-classify</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                <span>Description / Notes</span>
+                <input id="manual-description" type="text" placeholder="Optional details" />
+              </label>
+              <label class="checkbox-row">
+                <input id="manual-confirm-flag" type="checkbox" />
+                <span>Send to confirmation queue instead of posting immediately</span>
+              </label>
+              <button class="btn btn-primary" type="submit">Add Transaction</button>
+            </form>
+          </article>
+        </div>
+
+        <article id="ingest-preview" class="card hidden">
+          <h3>Latest Pipeline Output</h3>
+          <pre id="ingest-preview-json" class="code-box"></pre>
+        </article>
+      </section>
+
+      <!-- View: Confirmation Queue -->
+      <section id="view-confirmations" class="view hidden">
+        <header class="page-header">
+          <div>
+            <h1>Confirmation Queue</h1>
+            <p class="muted">Review extracted drafts, duplicate alerts, and low-confidence items before posting</p>
+          </div>
+          <div class="header-actions">
+            <button id="refresh-confirmations-btn" class="btn btn-secondary" type="button">Refresh</button>
+            <button id="approve-all-btn" class="btn btn-primary" type="button">Approve All Pending</button>
+          </div>
+        </header>
+        <div id="confirmations-list" class="stack"></div>
+      </section>
+
+      <!-- View: Transactions History -->
+      <section id="view-transactions" class="view hidden">
+        <header class="page-header">
+          <div>
+            <h1>Transaction History</h1>
+            <p class="muted">Search, filter, edit, delete, or export your ledger to CSV</p>
+          </div>
+          <div class="header-actions">
+            <button id="export-csv-btn" class="btn btn-secondary" type="button">Export CSV</button>
+          </div>
+        </header>
+
+        <article class="card">
+          <div class="filter-bar">
+            <input id="tx-search" type="search" placeholder="Search merchant, item, notes..." />
+            <select id="tx-filter-type">
+              <option value="">All Types</option>
+              <option value="expense">Expense</option>
+              <option value="income">Income</option>
+            </select>
+            <select id="tx-filter-category">
+              <option value="">All Categories</option>
+            </select>
+            <input id="tx-filter-start" type="date" />
+            <input id="tx-filter-end" type="date" />
+            <button id="tx-filter-btn" class="btn btn-primary btn-sm" type="button">Apply</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Merchant</th>
+                  <th>Item</th>
+                  <th>Category</th>
+                  <th>Source</th>
+                  <th class="right">Amount</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="transactions-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- View: Rules & Categories -->
+      <section id="view-categories" class="view hidden">
+        <header class="page-header">
+          <div>
+            <h1>Classification Rules &amp; Merchant Mappings</h1>
+            <p class="muted">Precedence: Override &rarr; User Merchant Map &rarr; User Rules &rarr; Default Merchants &rarr; Keywords &rarr; Fallback</p>
+          </div>
+        </header>
+
+        <div class="two-col">
+          <article class="card">
+            <h3>Merchant Mappings</h3>
+            <form id="merchant-form" class="inline-form">
+              <input id="map-merchant" type="text" placeholder="Merchant name" required />
+              <select id="map-category" required></select>
+              <input id="map-subcategory" type="text" placeholder="Subcategory" value="General" />
+              <button class="btn btn-primary btn-sm" type="submit">Save</button>
+            </form>
+            <div id="merchant-mappings-list" class="stack-sm"></div>
+          </article>
+
+          <article class="card">
+            <h3>Custom Classification Rules</h3>
+            <form id="rule-form" class="stack">
+              <div class="two-col-tight">
+                <input id="rule-name" type="text" placeholder="Rule name" required />
+                <input id="rule-priority" type="number" value="50" min="1" max="10000" placeholder="Priority (1=top)" />
+              </div>
+              <div class="two-col-tight">
+                <input id="rule-pattern" type="text" placeholder="Keyword or regex pattern" required />
+                <select id="rule-field">
+                  <option value="all">All fields</option>
+                  <option value="merchant">Merchant</option>
+                  <option value="item">Item</option>
+                  <option value="description">Description</option>
+                </select>
+              </div>
+              <div class="two-col-tight">
+                <select id="rule-category" required></select>
+                <input id="rule-subcategory" type="text" placeholder="Subcategory" value="General" />
+              </div>
+              <label class="checkbox-row">
+                <input id="rule-regex" type="checkbox" />
+                <span>Treat pattern as regular expression</span>
+              </label>
+              <button class="btn btn-primary btn-sm" type="submit">Add Rule</button>
+            </form>
+            <div id="rules-list" class="stack-sm"></div>
+          </article>
+        </div>
+
+        <article class="card">
+          <h3>Classifier Dry-Run Tester</h3>
+          <form id="classifier-test-form" class="inline-form">
+            <input id="test-text" type="text" placeholder="e.g. Spent $18.50 at Blue Bottle Coffee for matcha latte" required />
+            <select id="test-type">
+              <option value="expense">Expense</option>
+              <option value="income">Income</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" type="submit">Test Classifier</button>
+          </form>
+          <pre id="classifier-test-output" class="code-box hidden"></pre>
+        </article>
+      </section>
+
+      <!-- View: Settings -->
+      <section id="view-settings" class="view hidden">
+        <header class="page-header">
+          <div>
+            <h1>Account &amp; Currency Settings</h1>
+            <p class="muted">Choose your display currency across Dashboard, Transactions, Budgets, and Charts</p>
+          </div>
+        </header>
+
+        <article class="card" style="max-width: 520px;">
+          <h3>Display &amp; Profile</h3>
+          <form id="settings-form" class="stack">
+            <label>
+              <span>Full Name</span>
+              <input id="settings-name" type="text" required />
+            </label>
+            <label>
+              <span>Display Currency</span>
+              <select id="settings-currency">
+                <option value="INR">Indian Rupee — INR (₹)</option>
+                <option value="USD">US Dollar — USD ($)</option>
+                <option value="EUR">Euro — EUR (€)</option>
+              </select>
+            </label>
+            <button class="btn btn-primary" type="submit">Save Settings</button>
+          </form>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- Edit Transaction Modal -->
+  <div id="edit-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Edit Transaction</h3>
+      <form id="edit-tx-form" class="stack">
+        <input id="edit-tx-id" type="hidden" />
+        <div class="two-col-tight">
+          <label>
+            <span>Type</span>
+            <select id="edit-tx-type">
+              <option value="expense">Expense</option>
+              <option value="income">Income</option>
+            </select>
+          </label>
+          <label>
+            <span>Amount (<span class="currency-sym">$</span>)</span>
+            <input id="edit-tx-amount" type="number" step="0.01" min="0.01" required />
+          </label>
+        </div>
+        <label>
+          <span>Merchant</span>
+          <input id="edit-tx-merchant" type="text" />
+        </label>
+        <label>
+          <span>Item</span>
+          <input id="edit-tx-item" type="text" />
+        </label>
+        <div class="two-col-tight">
+          <label>
+            <span>Date</span>
+            <input id="edit-tx-date" type="date" required />
+          </label>
+          <label>
+            <span>Category</span>
+            <select id="edit-tx-category"></select>
+          </label>
+        </div>
+        <label>
+          <span>Subcategory</span>
+          <input id="edit-tx-subcategory" type="text" />
+        </label>
+        <label>
+          <span>Description</span>
+          <input id="edit-tx-description" type="text" />
+        </label>
+        <div class="modal-actions">
+          <button id="edit-cancel-btn" class="btn btn-ghost" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/charts.js?v=9"></script>
+  <script src="/static/app.js?v=9"></script>
+</body>
+</html>
