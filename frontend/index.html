@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FinTrack AI — Smart Personal Finance</title>
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=14" />
 </head>
 <body>
   <!-- Auth Gate -->
@@ -83,6 +83,7 @@
         </button>
         <button class="nav-btn" data-view="transactions" type="button">Transactions</button>
         <button class="nav-btn" data-view="categories" type="button">Rules &amp; Categories</button>
+        <button class="nav-btn" data-view="assistant" type="button">AI Assistant</button>
         <button class="nav-btn" data-view="settings" type="button">Settings</button>
       </nav>
 
@@ -439,17 +440,64 @@
         </article>
       </section>
 
+      <!-- View: AI Assistant -->
+      <section id="view-assistant" class="view hidden">
+        <header class="page-header">
+          <div>
+            <h1>AI Financial Assistant</h1>
+            <p class="muted">Ask questions about your expenses, income, categories, merchants, or budgets (English or Tamil)</p>
+          </div>
+          <div class="header-actions">
+            <select id="assistant-mode-select" style="width: auto;">
+              <option value="qwen">Qwen 2.5 (Ollama)</option>
+              <option value="python">Python (Without Qwen)</option>
+            </select>
+            <span id="assistant-ollama-badge" class="badge badge-neutral">Checking Ollama...</span>
+          </div>
+        </header>
+
+        <article class="card">
+          <div id="assistant-chips" class="chip-row"></div>
+          <div id="assistant-messages" class="chat-log">
+            <div class="chat-msg assistant">
+              <div class="chat-bubble">
+                Ask me anything about your finances — e.g. <em>"What are my expenses this month?"</em> or <em>"இந்த மாத செலவு எவ்வளவு?"</em>
+              </div>
+            </div>
+          </div>
+          <div id="assistant-mic-wave" class="mic-wave hidden" style="margin-bottom: 10px;" aria-live="polite">
+            <span class="rec-dot"></span>
+            <div class="wave-bars" id="assistant-wave-bars">
+              <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+              <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+              <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+              <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+            </div>
+            <span id="assistant-wave-label" class="muted">Listening...</span>
+          </div>
+          <form id="assistant-form" class="assistant-input-row">
+            <input id="assistant-input" type="text" placeholder="Ask about this month's expenses, Groceries, budgets..." required />
+            <select id="assistant-voice-lang" style="width: auto;">
+              <option value="en">EN</option>
+              <option value="ta">TA (தமிழ்)</option>
+            </select>
+            <button id="assistant-voice-btn" class="btn btn-secondary" type="button" title="Ask with voice">Mic Ask</button>
+            <button id="assistant-send-btn" class="btn btn-primary" type="submit">Ask</button>
+          </form>
+        </article>
+      </section>
+
       <!-- View: Settings -->
       <section id="view-settings" class="view hidden">
         <header class="page-header">
           <div>
-            <h1>Account &amp; Currency Settings</h1>
-            <p class="muted">Choose your display currency across Dashboard, Transactions, Budgets, and Charts</p>
+            <h1>Account, Currency &amp; AI Settings</h1>
+            <p class="muted">Choose your display currency and AI Assistant mode</p>
           </div>
         </header>
 
         <article class="card" style="max-width: 520px;">
-          <h3>Display &amp; Profile</h3>
+          <h3>Display, AI Engine &amp; Profile</h3>
           <form id="settings-form" class="stack">
             <label>
               <span>Full Name</span>
@@ -461,6 +509,13 @@
                 <option value="INR">Indian Rupee — INR (₹)</option>
                 <option value="USD">US Dollar — USD ($)</option>
                 <option value="EUR">Euro — EUR (€)</option>
+              </select>
+            </label>
+            <label>
+              <span>AI Assistant Engine</span>
+              <select id="settings-ai-mode">
+                <option value="qwen">With Qwen 2.5 (Ollama Local LLM)</option>
+                <option value="python">Without Qwen (Python — Fast Offline)</option>
               </select>
             </label>
             <button class="btn btn-primary" type="submit">Save Settings</button>
@@ -523,7 +578,7 @@
     </div>
   </div>
 
-  <script src="/static/charts.js?v=9"></script>
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/charts.js?v=14"></script>
+  <script src="/static/app.js?v=14"></script>
 </body>
 </html>

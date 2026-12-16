@@ -101,4 +101,5 @@ async def get_current_user(
     assert serialized is not None
     serialized.pop("password_hash", None)
     serialized.setdefault("currency", "USD")
+    serialized.setdefault("ai_mode", "qwen")
     return serialized

@@ -704,6 +704,148 @@ class FinTrackEndToEndTests(unittest.TestCase):
         self.assertEqual(c6["item"].lower(), "beans")
         self.assertEqual(c6["category"], "Groceries")
 
+    def test_07_ai_assistant_python_and_qwen_modes(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        headers = self._register_and_headers("assistant_user@example.com")
+        other_headers = self._register_and_headers("other_user@example.com")
+        today_iso = date.today().isoformat()
+
+        # Default ai_mode is qwen; switch currency to INR and test switching ai_mode -> python -> qwen
+        me = self.client.get("/api/auth/me", headers=headers).json()
+        self.assertEqual(me["ai_mode"], "qwen")
+
+        upd_py = self.client.patch(
+            "/api/auth/settings",
+            headers=headers,
+            json_body={"currency": "INR", "ai_mode": "python"},
+        )
+        self.assertEqual(upd_py.status_code, 200, upd_py.text)
+        self.assertEqual(upd_py.json()["ai_mode"], "python")
+        self.assertEqual(upd_py.json()["currency"], "INR")
+
+        # Seed User A transactions & budget
+        self.client.post(
+            "/api/ingest/manual",
+            headers=headers,
+            json_body={"type": "income", "amount": 50000, "merchant": "Employer", "item": "Salary", "date": today_iso},
+        )
+        self.client.post(
+            "/api/ingest/manual",
+            headers=headers,
+            json_body={"type": "expense", "amount": 444, "merchant": "", "item": "carrot", "category": "Groceries", "date": today_iso},
+        )
+        self.client.post(
+            "/api/ingest/manual",
+            headers=headers,
+            json_body={"type": "expense", "amount": 200, "merchant": "", "item": "beans", "category": "Groceries", "date": today_iso},
+        )
+        self.client.post(
+            "/api/analytics/budgets",
+            headers=headers,
+            json_body={"category": "Groceries", "monthly_limit": 500},
+        )
+
+        # Seed User B transaction (must never leak to User A)
+        self.client.post(
+            "/api/ingest/manual",
+            headers=other_headers,
+            json_body={"type": "expense", "amount": 9999, "merchant": "Secret", "item": "Luxury", "date": today_iso},
+        )
+
+        # 1. Option A (python mode): monthly expenses
+        r_exp = self.client.post(
+            "/api/assistant/ask",
+            headers=headers,
+            json_body={"question": "What are my expenses this month?"},
+        )
+        self.assertEqual(r_exp.status_code, 200, r_exp.text)
+        b_exp = r_exp.json()
+        self.assertEqual(b_exp["llm_engine"], "python")
+        self.assertEqual(b_exp["currency"], "INR")
+        self.assertIn("644.00", b_exp["reply"])
+        self.assertNotIn("9,999", b_exp["reply"])
+
+        # 2. Option A (python mode): specific item + Tamil question
+        r_ta = self.client.post(
+            "/api/assistant/ask",
+            headers=headers,
+            json_body={"question": "இந்த மாத பீன்ஸ் செலவு"},
+        )
+        self.assertEqual(r_ta.status_code, 200, r_ta.text)
+        self.assertIn("200.00", r_ta.json()["reply"])
+        self.assertIsNotNone(r_ta.json()["translated_question"])
+
+        # 3. Option A (python mode): budget status
+        r_bud = self.client.post(
+            "/api/assistant/ask",
+            headers=headers,
+            json_body={"question": "What is my budget status?"},
+        )
+        self.assertEqual(r_bud.status_code, 200)
+        self.assertIn("Groceries", r_bud.json()["reply"])
+        self.assertIn("exceeded", r_bud.json()["reply"])
+
+        # 4. Option B (qwen mode): switch setting back to 'qwen' and mock Ollama /api/tags + /api/chat
+        upd_qwen = self.client.patch(
+            "/api/auth/settings",
+            headers=headers,
+            json_body={"ai_mode": "qwen"},
+        )
+        self.assertEqual(upd_qwen.json()["ai_mode"], "qwen")
+
+        fake_tags = MagicMock()
+        fake_tags.json.return_value = {"models": [{"name": "qwen2.5:3b"}]}
+        fake_tags.raise_for_status.return_value = None
+
+        fake_chat = MagicMock()
+        fake_chat.json.return_value = {
+            "message": {"content": "Your Groceries spending this month is ₹644.00, exceeding your ₹500.00 budget."}
+        }
+        fake_chat.raise_for_status.return_value = None
+
+        with patch("app.services.assistant_service.requests.get", return_value=fake_tags), patch(
+            "app.services.assistant_service.requests.post", return_value=fake_chat
+        ) as mock_post:
+            r_qwen = self.client.post(
+                "/api/assistant/ask",
+                headers=headers,
+                json_body={"question": "How much did I spend on Groceries this month?"},
+            )
+            self.assertEqual(r_qwen.status_code, 200, r_qwen.text)
+            bq = r_qwen.json()
+            self.assertEqual(bq["mode"], "qwen")
+            self.assertEqual(bq["llm_engine"], "ollama:qwen2.5:3b")
+            self.assertIn("₹644.00", bq["reply"])
+            sent_payload = mock_post.call_args.kwargs["json"]
+            self.assertEqual(sent_payload["model"], "qwen2.5:3b")
+            self.assertIn("644.0", sent_payload["messages"][1]["content"])
+
+        # 5. Graceful fallback to python-fallback when Ollama is unreachable
+        with patch("app.services.assistant_service.requests.get", side_effect=ConnectionError("Ollama down")):
+            r_fb = self.client.post(
+                "/api/assistant/ask",
+                headers=headers,
+                json_body={"question": "What are my expenses this month?", "mode": "qwen"},
+            )
+            self.assertEqual(r_fb.status_code, 200, r_fb.text)
+            self.assertEqual(r_fb.json()["llm_engine"], "python-fallback")
+            self.assertIn("644.00", r_fb.json()["reply"])
+
+        # 6. Assistant voice-transcribe endpoint (MediaRecorder fallback for Mic Ask)
+        with patch(
+            "app.routers.assistant.transcribe_audio_bytes",
+            return_value={"transcript": "What are my expenses this month?", "engine": "faster-whisper:base", "language": "en"},
+        ):
+            vt = self.client.post(
+                "/api/assistant/voice-transcribe",
+                headers=headers,
+                data={"language": "en"},
+                files={"file": ("ask.webm", b"RIFF0000WAVEfmt ", "audio/webm")},
+            )
+            self.assertEqual(vt.status_code, 200, vt.text)
+            self.assertEqual(vt.json()["transcript"], "What are my expenses this month?")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

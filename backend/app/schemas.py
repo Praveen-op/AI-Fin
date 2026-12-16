@@ -9,6 +9,7 @@ from pydantic import BaseModel, EmailStr, Field
 TransactionType = Literal["expense", "income"]
 IngestSource = Literal["manual", "ocr", "voice"]
 CurrencyCode = Literal["INR", "USD", "EUR"]
+AiMode = Literal["python", "qwen"]
 
 
 class RegisterRequest(BaseModel):
@@ -16,6 +17,7 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=6, max_length=128)
     name: str = Field(min_length=1, max_length=80)
     currency: CurrencyCode = "USD"
+    ai_mode: AiMode = "qwen"
 
 
 class LoginRequest(BaseModel):
@@ -26,6 +28,7 @@ class LoginRequest(BaseModel):
 class UserSettingsUpdate(BaseModel):
     currency: CurrencyCode | None = None
     name: str | None = Field(default=None, min_length=1, max_length=80)
+    ai_mode: AiMode | None = None
 
 
 class UserProfile(BaseModel):
@@ -33,6 +36,7 @@ class UserProfile(BaseModel):
     email: EmailStr
     name: str
     currency: CurrencyCode = "USD"
+    ai_mode: AiMode = "qwen"
     created_at: str
 
 
@@ -123,3 +127,9 @@ class PipelineResult(BaseModel):
     status: Literal["confirmed", "pending_confirmation"]
     transaction: dict[str, Any] | None = None
     confirmation: dict[str, Any] | None = None
+
+
+class AssistantAskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    month: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}$")
+    mode: AiMode | None = None

@@ -30,6 +30,7 @@ async def register_user(payload: RegisterRequest, db: Any = Depends(get_db)) -> 
         "email": email,
         "name": payload.name.strip(),
         "currency": payload.currency,
+        "ai_mode": payload.ai_mode,
         "password_hash": hash_password(payload.password),
         "created_at": now,
     }
@@ -63,6 +64,7 @@ async def login_user(payload: LoginRequest, db: Any = Depends(get_db)) -> dict[s
     assert user_out is not None
     user_out.pop("password_hash", None)
     user_out.setdefault("currency", "USD")
+    user_out.setdefault("ai_mode", "qwen")
     return {"access_token": token, "token_type": "bearer", "user": user_out}
 
 
@@ -82,6 +84,8 @@ async def update_user_settings(
         updates["currency"] = payload.currency
     if payload.name is not None:
         updates["name"] = payload.name.strip()
+    if payload.ai_mode is not None:
+        updates["ai_mode"] = payload.ai_mode
 
     if updates:
         await db["users"].update_one({"_id": current_user["id"]}, {"$set": updates})
@@ -91,4 +95,5 @@ async def update_user_settings(
     assert user_out is not None
     user_out.pop("password_hash", None)
     user_out.setdefault("currency", "USD")
+    user_out.setdefault("ai_mode", "qwen")
     return user_out

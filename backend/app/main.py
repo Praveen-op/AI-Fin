@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import FRONTEND_DIR, settings
 from app.database import db_manager
-from app.routers import analytics, auth, categories, confirmations, ingest, transactions
+from app.routers import analytics, assistant, auth, categories, confirmations, ingest, transactions
 from app.services.ocr_service import get_ocr_engine_status
 from app.services.voice_service import get_voice_engine_status
 
@@ -56,6 +56,7 @@ app.include_router(transactions.router)
 app.include_router(categories.router)
 app.include_router(confirmations.router)
 app.include_router(analytics.router)
+app.include_router(assistant.router)
 
 
 @app.get("/api/health")
