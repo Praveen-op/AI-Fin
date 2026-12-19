@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -17,18 +18,23 @@ from app.services.ocr_service import get_ocr_engine_status
 from app.services.voice_service import get_voice_engine_status
 
 
+def _redact_uri(uri: str) -> str:
+    return re.sub(r"://([^:@/]+):([^@/]+)@", r"://\1:***@", uri)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if db_manager.is_mock:
         await db_manager.init_indexes()
         print("[FinTrack AI] Database mode: IN-MEMORY MOCK DB (USE_MOCK_DB=true)")
     else:
+        safe_uri = _redact_uri(settings.mongodb_uri)
         try:
             await db_manager.get_db().command("ping")
             await db_manager.init_indexes()
-            print(f"[FinTrack AI] Database mode: MONGODB connected ({settings.mongodb_uri} / {settings.mongodb_db})")
+            print(f"[FinTrack AI] Database mode: MONGODB connected ({safe_uri} / {settings.mongodb_db})")
         except Exception as exc:
-            print(f"[FinTrack AI] ERROR connecting to MongoDB ({settings.mongodb_uri}): {exc}")
+            print(f"[FinTrack AI] ERROR connecting to MongoDB ({safe_uri}): {exc}")
             raise
     yield
     await db_manager.close()
