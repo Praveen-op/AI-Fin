@@ -71,6 +71,8 @@ STOPWORDS = {
     "transaction", "transactions", "items", "item", "pending", "confirmation", "confirmations",
     "queue", "savings", "rate", "net", "cashflow", "vs", "compare", "about", "please", "tell",
     "any", "have", "am", "bought", "paid", "rupees", "dollars", "euros", "inr", "usd", "eur",
+    "highest", "biggest", "largest", "most", "expensive", "average", "avg", "mean",
+    "count", "hi", "hello", "hey", "help",
 }
 
 
@@ -109,10 +111,71 @@ def _resolve_ollama_model(available_models: list[str], configured: str) -> str |
     return available_models[0]
 
 
+def _clean_bearer_key(raw_key: str) -> str:
+    key = (raw_key or "").strip().strip('"').strip("'").strip()
+    if key.lower().startswith("bearer "):
+        key = key[7:].strip()
+    return key
+
+
+def _qwen_proxy_headers() -> dict[str, str]:
+    headers = {
+        "Content-Type": "application/json",
+        "ngrok-skip-browser-warning": "true",
+    }
+    clean_key = _clean_bearer_key(settings.qwen_api_key)
+    if clean_key:
+        headers["Authorization"] = f"Bearer {clean_key}"
+        headers["X-API-Key"] = clean_key
+    return headers
+
+
 def get_ollama_status() -> dict[str, Any]:
-    """Probe Ollama /api/tags to check connectivity and available Qwen models."""
-    base_url = settings.ollama_base_url.rstrip("/")
+    """
+    Probe remote Colab Qwen proxy (/health) when QWEN_API_URL or QWEN_API_KEY is configured,
+    otherwise probe local Ollama (/api/tags).
+    """
     configured = settings.ollama_model
+    proxy_url = settings.qwen_api_url.rstrip("/")
+    use_proxy = bool(proxy_url or settings.qwen_api_key)
+    base_url = proxy_url or settings.ollama_base_url.rstrip("/")
+
+    if use_proxy:
+        clean_key = _clean_bearer_key(settings.qwen_api_key)
+        try:
+            resp = requests.get(f"{base_url}/health", headers=_qwen_proxy_headers(), timeout=4.0)
+            if resp.status_code == 401:
+                if not clean_key:
+                    raise RuntimeError(
+                        "QWEN_API_KEY is empty/missing in .env (save .env and restart uvicorn)."
+                    )
+                raise RuntimeError(
+                    "Colab Qwen API rejected QWEN_API_KEY (401 Unauthorized). Check token in .env and restart uvicorn."
+                )
+            resp.raise_for_status()
+            payload = resp.json() if "application/json" in resp.headers.get("content-type", "") else {}
+            model_name = str(payload.get("model") or configured)
+            return {
+                "ollama_running": True,
+                "provider": "colab-qwen-api",
+                "base_url": base_url,
+                "configured_model": configured,
+                "active_qwen_model": model_name,
+                "available_models": [model_name],
+                "qwen_ready": True,
+            }
+        except Exception as exc:
+            return {
+                "ollama_running": False,
+                "provider": "colab-qwen-api",
+                "base_url": base_url,
+                "configured_model": configured,
+                "active_qwen_model": None,
+                "available_models": [],
+                "qwen_ready": False,
+                "error": str(exc),
+            }
+
     try:
         resp = requests.get(f"{base_url}/api/tags", timeout=2.5)
         resp.raise_for_status()
@@ -121,6 +184,7 @@ def get_ollama_status() -> dict[str, Any]:
         active = _resolve_ollama_model(models, configured)
         return {
             "ollama_running": True,
+            "provider": "ollama",
             "base_url": base_url,
             "configured_model": configured,
             "active_qwen_model": active,
@@ -130,6 +194,7 @@ def get_ollama_status() -> dict[str, Any]:
     except Exception as exc:
         return {
             "ollama_running": False,
+            "provider": "ollama",
             "base_url": base_url,
             "configured_model": configured,
             "active_qwen_model": None,
@@ -236,12 +301,18 @@ def _parse_question(question: str, default_month: str | None = None) -> dict[str
         max_amount = float(m_max.group(1))
 
     # Intent detection
-    if any(w in low for w in ("pending", "confirm", "approval", "queue")):
+    if re.fullmatch(r"(?:hi|hello|hey|help|vanakkam|வணக்கம்)[!.]*", low):
+        intent = "greeting"
+    elif any(w in low for w in ("pending", "confirm", "approval", "queue")):
         intent = "pending_confirmations"
     elif any(w in low for w in ("budget", "limit", "exceeded", "overspend")):
         intent = "budget_status"
     elif any(w in low for w in ("cashflow", "savings", "income vs", "vs expense", "net")):
         intent = "cashflow_summary"
+    elif any(w in low for w in ("highest", "biggest", "largest", "most expensive", "max expense")):
+        intent = "highest_expense"
+    elif any(w in low for w in ("average", "avg", "mean")):
+        intent = "average_expense"
     elif any(w in low for w in ("merchant", "merchants", "store", "stores", "vendor")) and "at " not in low:
         intent = "merchant_summary"
     elif any(w in low for w in ("by category", "category breakdown", "categories", "top categories")):
@@ -338,7 +409,10 @@ async def _retrieve_grounded_data(
     for tx in period_txs:
         if intent == "monthly_income" and tx.get("type") != "income":
             continue
-        if intent in ("monthly_expenses", "category_breakdown", "merchant_summary") and tx.get("type") != "expense":
+        if (
+            intent in ("monthly_expenses", "category_breakdown", "merchant_summary", "highest_expense", "average_expense")
+            and tx.get("type") != "expense"
+        ):
             continue
         if parsed["category"] and tx.get("category") != parsed["category"]:
             continue
@@ -432,6 +506,33 @@ def _generate_python_reply(parsed: dict[str, Any], data: dict[str, Any]) -> str:
     period = data["period_label"]
     intent = parsed["intent"]
 
+    if intent == "greeting":
+        return (
+            f"Hi! For {period}, your expenses are {format_money(data['period_expense'], cur)} "
+            f"and income is {format_money(data['period_income'], cur)}. "
+            "Try asking: \"What did I spend today?\", \"Show Groceries expenses\", or \"Budget status\"."
+        )
+
+    if intent == "highest_expense":
+        if not data["matching_transactions"]:
+            return f"No expenses found for {period}."
+        top_tx = max(data["matching_transactions"], key=lambda t: float(t.get("amount", 0.0)))
+        label = top_tx.get("merchant") or top_tx.get("item") or "Transaction"
+        return (
+            f"Your highest expense for {period} is {format_money(top_tx['amount'], cur)} "
+            f"for {label} ({top_tx.get('category', 'Uncategorized')}) on {top_tx.get('date')}."
+        )
+
+    if intent == "average_expense":
+        cnt = data["matching_count"]
+        if cnt == 0:
+            return f"No expenses found for {period}."
+        avg = data["matching_total"] / cnt
+        return (
+            f"For {period}, your average expense is {format_money(avg, cur)} "
+            f"across {cnt} transaction(s) (total {format_money(data['matching_total'], cur)})."
+        )
+
     if intent == "pending_confirmations":
         cnt = data["pending_count"]
         if cnt == 0:
@@ -501,6 +602,8 @@ def _generate_python_reply(parsed: dict[str, Any], data: dict[str, Any]) -> str:
         )
 
     # Default monthly_expenses
+    if data["matching_count"] == 0:
+        return f"You have no expenses recorded for {period}."
     cats = data["category_breakdown"]
     top_cat = f" Highest category: {cats[0]['category']} ({format_money(cats[0]['total'], cur)})." if cats else ""
     return (
@@ -564,8 +667,28 @@ def _ask_ollama_qwen_sync(
         f"Verified database results:\n{json.dumps(facts, ensure_ascii=False)}"
     )
 
+    if status.get("provider") == "colab-qwen-api":
+        combined_prompt = f"{system_prompt}\n\n{user_prompt}"
+        resp = requests.post(
+            f"{status['base_url']}/api/chat",
+            headers=_qwen_proxy_headers(),
+            json={"prompt": combined_prompt},
+            timeout=settings.ollama_timeout_seconds,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        reply = str(
+            body.get("response")
+            or (body.get("message") or {}).get("content")
+            or ""
+        ).strip()
+        if not reply:
+            raise RuntimeError("Empty response from remote Qwen API.")
+        resp_model = str(body.get("model") or model_name)
+        return reply, f"qwen-api:{resp_model}"
+
     resp = requests.post(
-        f"{settings.ollama_base_url.rstrip('/')}/api/chat",
+        f"{status['base_url']}/api/chat",
         json={
             "model": model_name,
             "stream": False,

@@ -36,6 +36,11 @@ async def lifespan(_: FastAPI):
         except Exception as exc:
             print(f"[FinTrack AI] ERROR connecting to MongoDB ({safe_uri}): {exc}")
             raise
+    if settings.qwen_api_url:
+        print(
+            f"[FinTrack AI] Qwen API: {settings.qwen_api_url} "
+            f"(key configured: {bool(settings.qwen_api_key)})"
+        )
     yield
     await db_manager.close()
 

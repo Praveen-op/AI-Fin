@@ -9,14 +9,26 @@ from typing import Any
 from app.services.extractor import TAMIL_NUMBER_VALUES
 
 TAMIL_TRANSLATION_MAP: dict[str, str] = {
-    # Pronouns & verbs
+    # Pronouns, question words & verbs
     "நான்": "",
     "எனக்கு": "",
+    "என்": "my",
+    "எவ்வளவு": "how much",
+    "மொத்தம்": "total",
+    "பட்ஜெட்": "budget",
+    "சேமிப்பு": "savings",
+    "கடை": "merchant",
+    "வகை": "category",
+    "நிலுவையில்": "pending",
+    "காட்டு": "show",
+    "இன்றைக்கு": "today",
     "இன்னைக்கு": "today",
     "இன்று": "today",
+    "நேற்றைக்கு": "yesterday",
     "நேற்று": "yesterday",
     "நேத்து": "yesterday",
     "முந்தாநாள்": "day before yesterday",
+    "நாளைக்கு": "tomorrow",
     "நாளை": "tomorrow",
     "வாங்கினேன்": "bought",
     "வாங்கியது": "bought",
@@ -24,9 +36,13 @@ TAMIL_TRANSLATION_MAP: dict[str, str] = {
     "கொடுத்தேன்": "paid",
     "கட்டினேன்": "paid",
     "செலவு": "spent",
+    "செலவுகள்": "expenses",
+    "செலவழித்தேன்": "spent",
     "செய்தேன்": "",
     "பண்ணேன்": "",
+    "சம்பாதித்தேன்": "earned",
     "வந்தது": "received",
+    "வந்துச்சு": "received",
     "கிடைத்தது": "received",
     "சேர்": "add",
     # Currency & postpositions
@@ -132,9 +148,27 @@ def _strip_tamil_case_suffix(word: str) -> str:
     return word
 
 
+_TAMIL_MULTIWORD_PHRASES: tuple[tuple[str, str], ...] = (
+    ("இந்த மாதம்", "this month"),
+    ("இந்த மாத", "this month"),
+    ("போன மாதம்", "last month"),
+    ("கடந்த மாதம்", "last month"),
+    ("இந்த வாரம்", "this week"),
+    ("இந்த வார", "this week"),
+    ("போன வாரம்", "last week"),
+    ("கடந்த வாரம்", "last week"),
+    ("இந்த வருடம்", "this year"),
+    ("இந்த ஆண்டு", "this year"),
+    ("கடந்த வருடம்", "last year"),
+)
+
+
 def _rule_based_tamil_to_english(text: str) -> str:
     """Convert Tamil/Tanglish financial phrases deterministically into English."""
-    raw_tokens = [t.strip(".,!?") for t in re.split(r"\s+", text.strip()) if t.strip(".,!?")]
+    pre = text.strip()
+    for ta_phrase, en_phrase in _TAMIL_MULTIWORD_PHRASES:
+        pre = pre.replace(ta_phrase, f" {en_phrase} ")
+    raw_tokens = [t.strip(".,!?") for t in re.split(r"\s+", pre) if t.strip(".,!?")]
     out_tokens: list[str] = []
     i = 0
     while i < len(raw_tokens):

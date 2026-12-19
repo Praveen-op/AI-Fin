@@ -50,6 +50,20 @@ class Settings:
     ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     ollama_timeout_seconds: float = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "90"))
 
+    # Remote Qwen FastAPI Proxy (e.g., Google Colab + Ollama + ngrok with Bearer auth)
+    qwen_api_url: str = (
+        os.getenv("QWEN_API_URL")
+        or os.getenv("COLAB_API_URL")
+        or ""
+    ).strip()
+    qwen_api_key: str = (
+        os.getenv("QWEN_API_KEY")
+        or os.getenv("COLAB_API_KEY")
+        or os.getenv("QWEN_BEARER_TOKEN")
+        or os.getenv("API_KEY")
+        or ""
+    ).strip()
+
     cors_origins: str = os.getenv("CORS_ORIGINS", "*")
 
 

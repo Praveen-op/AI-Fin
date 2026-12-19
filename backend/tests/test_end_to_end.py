@@ -776,6 +776,34 @@ class FinTrackEndToEndTests(unittest.TestCase):
         self.assertIn("200.00", r_ta.json()["reply"])
         self.assertIsNotNone(r_ta.json()["translated_question"])
 
+        # 2b. Formal Tamil today query: "இன்றைக்கு நான் எவ்வளவு செலவு செய்தேன்." -> Today
+        yesterday_iso = (date.today() - timedelta(days=1)).isoformat()
+        self.client.post(
+            "/api/ingest/manual",
+            headers=headers,
+            json_body={"type": "expense", "amount": 99, "merchant": "Cafe", "item": "coffee", "category": "Food & Dining", "date": yesterday_iso},
+        )
+        r_today_ta = self.client.post(
+            "/api/assistant/ask",
+            headers=headers,
+            json_body={"question": "இன்றைக்கு நான் எவ்வளவு செலவு செய்தேன்."},
+        )
+        self.assertEqual(r_today_ta.status_code, 200, r_today_ta.text)
+        bt = r_today_ta.json()
+        self.assertEqual(bt["period"]["label"], "Today")
+        self.assertIn("644.00", bt["reply"])
+        self.assertNotIn("743", bt["reply"])
+
+        # 2c. Highest expense intent
+        r_high = self.client.post(
+            "/api/assistant/ask",
+            headers=headers,
+            json_body={"question": "What is my highest expense this month?"},
+        )
+        self.assertEqual(r_high.status_code, 200)
+        self.assertIn("444.00", r_high.json()["reply"])
+        self.assertIn("carrot", r_high.json()["reply"].lower())
+
         # 3. Option A (python mode): budget status
         r_bud = self.client.post(
             "/api/assistant/ask",
@@ -804,7 +832,14 @@ class FinTrackEndToEndTests(unittest.TestCase):
         }
         fake_chat.raise_for_status.return_value = None
 
-        with patch("app.services.assistant_service.requests.get", return_value=fake_tags), patch(
+        from dataclasses import replace
+        import app.services.assistant_service as asvc
+
+        local_ollama_settings = replace(asvc.settings, qwen_api_url="", qwen_api_key="")
+
+        with patch.object(asvc, "settings", local_ollama_settings), patch(
+            "app.services.assistant_service.requests.get", return_value=fake_tags
+        ), patch(
             "app.services.assistant_service.requests.post", return_value=fake_chat
         ) as mock_post:
             r_qwen = self.client.post(
@@ -845,6 +880,60 @@ class FinTrackEndToEndTests(unittest.TestCase):
             )
             self.assertEqual(vt.status_code, 200, vt.text)
             self.assertEqual(vt.json()["transcript"], "What are my expenses this month?")
+
+        # 7. Remote Colab Qwen FastAPI + ngrok proxy (/health + /api/chat {"prompt": ...} + Bearer auth)
+        from dataclasses import replace
+        import app.services.assistant_service as asvc
+
+        proxy_settings = replace(
+            asvc.settings,
+            qwen_api_url="https://demo-colab.ngrok-free.app",
+            qwen_api_key="test-bearer-secret",
+        )
+        fake_health = MagicMock()
+        fake_health.headers = {"content-type": "application/json"}
+        fake_health.json.return_value = {"status": "ok", "model": "qwen2.5:3b"}
+        fake_health.raise_for_status.return_value = None
+
+        fake_proxy_chat = MagicMock()
+        fake_proxy_chat.json.return_value = {
+            "model": "qwen2.5:3b",
+            "response": "Today you spent ₹644.00 across 2 Groceries items.",
+        }
+        fake_proxy_chat.raise_for_status.return_value = None
+
+        with patch.object(asvc, "settings", proxy_settings), patch(
+            "app.services.assistant_service.requests.get", return_value=fake_health
+        ) as mock_get, patch(
+            "app.services.assistant_service.requests.post", return_value=fake_proxy_chat
+        ) as mock_proxy_post:
+            st_resp = self.client.get("/api/assistant/status", headers=headers)
+            self.assertEqual(st_resp.status_code, 200)
+            self.assertEqual(st_resp.json()["provider"], "colab-qwen-api")
+            self.assertTrue(st_resp.json()["qwen_ready"])
+
+            r_colab = self.client.post(
+                "/api/assistant/ask",
+                headers=headers,
+                json_body={"question": "இன்றைக்கு நான் எவ்வளவு செலவு செய்தேன்.", "mode": "qwen"},
+            )
+            self.assertEqual(r_colab.status_code, 200, r_colab.text)
+            bc = r_colab.json()
+            self.assertEqual(bc["llm_engine"], "qwen-api:qwen2.5:3b")
+            self.assertEqual(bc["period"]["label"], "Today")
+            self.assertIn("₹644.00", bc["reply"])
+
+            get_headers = mock_get.call_args.kwargs["headers"]
+            self.assertEqual(get_headers["Authorization"], "Bearer test-bearer-secret")
+            self.assertEqual(mock_get.call_args.args[0], "https://demo-colab.ngrok-free.app/health")
+
+            post_url = mock_proxy_post.call_args.args[0]
+            post_headers = mock_proxy_post.call_args.kwargs["headers"]
+            post_json = mock_proxy_post.call_args.kwargs["json"]
+            self.assertEqual(post_url, "https://demo-colab.ngrok-free.app/api/chat")
+            self.assertEqual(post_headers["Authorization"], "Bearer test-bearer-secret")
+            self.assertIn("prompt", post_json)
+            self.assertIn("644.0", post_json["prompt"])
 
 
 if __name__ == "__main__":

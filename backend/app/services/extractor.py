@@ -465,11 +465,11 @@ def parse_relative_or_iso_date(raw_date: str | None, text: str = "", today: date
     # Relative keywords (English, Tamil, and Tanglish)
     if "day before yesterday" in lower or "முந்தாநாள்" in lower:
         return (ref - timedelta(days=2)).isoformat()
-    if "yesterday" in lower or "நேற்று" in lower or "நேத்து" in lower or re.search(r"\bnethu\b", lower):
+    if "yesterday" in lower or "நேற்று" in lower or "நேத்து" in lower or "நேற்றைக்கு" in lower or re.search(r"\bnethu\b", lower):
         return (ref - timedelta(days=1)).isoformat()
-    if "today" in lower or "இன்று" in lower or "இன்னைக்கு" in lower or re.search(r"\binnaiku\b", lower):
+    if "today" in lower or "இன்று" in lower or "இன்னைக்கு" in lower or "இன்றைக்கு" in lower or re.search(r"\binnaiku\b", lower):
         return ref.isoformat()
-    if "tomorrow" in lower or "நாளை" in lower:
+    if "tomorrow" in lower or "நாளை" in lower or "நாளைக்கு" in lower:
         return (ref + timedelta(days=1)).isoformat()
 
     ta_ago_match = re.search(r"(\d+)\s*(?:நாள்|நாட்கள்|நாட்களுக்கு)\s*(?:முன்னாடி|முன்)", lower)
