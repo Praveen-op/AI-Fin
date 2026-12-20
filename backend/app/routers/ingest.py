@@ -51,10 +51,11 @@ async def ingest_ocr_file(
     default_type: str = Form("expense"),
     category: str | None = Form(None),
     subcategory: str | None = Form(None),
+    require_confirmation: bool = Form(True),
     db: Any = Depends(get_db),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Upload a receipt image, PDF, or text file, extract via LiteParse/OCRia-nano, and queue draft."""
+    """Upload a receipt image, PDF, or text file, extract via LiteParse/OCRia-nano, and queue or post."""
     data = await file.read()
     if not data:
         raise HTTPException(
@@ -78,7 +79,7 @@ async def ingest_ocr_file(
             "item": ocr_out.get("fallback_item", ""),
         },
         default_type=default_type if default_type in ("expense", "income") else "expense",
-        auto_confirm=False,
+        auto_confirm=not require_confirmation,
         metadata={"ocr_engine": ocr_out["engine"], **ocr_out.get("metadata", {})},
     )
     result["extracted_text"] = ocr_out["text"]
@@ -100,7 +101,7 @@ async def ingest_ocr_text(
         raw_text=payload.text,
         payload={"category": payload.category, "subcategory": payload.subcategory},
         default_type=payload.default_type,
-        auto_confirm=False,
+        auto_confirm=not payload.require_confirmation,
         metadata={"ocr_engine": "ocr-text"},
     )
     result["extracted_text"] = payload.text
@@ -116,6 +117,7 @@ async def ingest_voice_audio(
     subcategory: str | None = Form(None),
     language: str = Form("en"),
     task: str | None = Form(None),
+    require_confirmation: bool = Form(True),
     db: Any = Depends(get_db),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -153,7 +155,7 @@ async def ingest_voice_audio(
         raw_text=transcript,
         payload={"category": category, "subcategory": subcategory},
         default_type=default_type if default_type in ("expense", "income") else "expense",
-        auto_confirm=False,
+        auto_confirm=not require_confirmation,
         metadata={
             "voice_engine": stt["engine"],
             "language": stt.get("language"),
@@ -201,7 +203,7 @@ async def ingest_voice_text(
         raw_text=pipeline_text,
         payload={"category": payload.category, "subcategory": payload.subcategory},
         default_type=payload.default_type,
-        auto_confirm=False,
+        auto_confirm=not payload.require_confirmation,
         metadata={
             "voice_engine": engine_name,
             "requested_language": payload.language,

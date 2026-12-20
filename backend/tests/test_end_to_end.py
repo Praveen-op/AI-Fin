@@ -386,6 +386,25 @@ class FinTrackEndToEndTests(unittest.TestCase):
         self.assertEqual(ocr_conf["merchant"], "Blue Bottle Coffee")
         self.assertEqual(ocr_conf["category"], "Food & Dining")
 
+        # Common require_confirmation=False posts Voice & OCR directly to transactions
+        voice_direct = self.client.post(
+            "/api/ingest/voice-text",
+            headers=headers,
+            json_body={"text": "Paid 80 rupees for coffee today", "require_confirmation": False},
+        )
+        self.assertEqual(voice_direct.status_code, 200)
+        self.assertEqual(voice_direct.json()["status"], "confirmed")
+        self.assertEqual(voice_direct.json()["transaction"]["amount"], 80.0)
+
+        ocr_direct = self.client.post(
+            "/api/ingest/ocr-text",
+            headers=headers,
+            json_body={"text": f"Starbucks\nLatte 5.50\nTotal: $5.50\nDate: {today_iso}", "require_confirmation": False},
+        )
+        self.assertEqual(ocr_direct.status_code, 200)
+        self.assertEqual(ocr_direct.json()["status"], "confirmed")
+        self.assertEqual(ocr_direct.json()["transaction"]["amount"], 5.50)
+
     def test_04_confirmation_workflow_and_dashboard_budgets(self) -> None:
         headers = self._register_and_headers("analytics@example.com")
         today_iso = date.today().isoformat()

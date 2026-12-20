@@ -6,6 +6,8 @@ import importlib.util
 import re
 from typing import Any
 
+import requests
+
 from app.services.extractor import TAMIL_NUMBER_VALUES
 
 TAMIL_TRANSLATION_MAP: dict[str, str] = {
@@ -31,15 +33,28 @@ TAMIL_TRANSLATION_MAP: dict[str, str] = {
     "நாளைக்கு": "tomorrow",
     "நாளை": "tomorrow",
     "வாங்கினேன்": "bought",
+    "வாங்குனேன்": "bought",
     "வாங்கியது": "bought",
     "வாங்கி": "bought",
     "கொடுத்தேன்": "paid",
     "கட்டினேன்": "paid",
+    "கட்டுனேன்": "paid",
+    "போட்டேன்": "paid",
+    "சாப்பிட்டேன்": "ate",
+    "சாப்டேன்": "ate",
+    "சாப்பிட்டோம்": "ate",
+    "சாப்பிட": "eat",
+    "குடித்தேன்": "drank",
+    "குடிச்சேன்": "drank",
     "செலவு": "spent",
     "செலவுகள்": "expenses",
     "செலவழித்தேன்": "spent",
+    "செலவானது": "spent",
     "செய்தேன்": "",
     "பண்ணேன்": "",
+    "பண்ணினேன்": "",
+    "ஆச்சு": "",
+    "ஆயிடுச்சு": "",
     "சம்பாதித்தேன்": "earned",
     "வந்தது": "received",
     "வந்துச்சு": "received",
@@ -47,9 +62,15 @@ TAMIL_TRANSLATION_MAP: dict[str, str] = {
     "சேர்": "add",
     # Currency & postpositions
     "ரூபாய்க்கு": "rupees",
+    "ரூபாய்க்கி": "rupees",
     "ரூபாய்": "rupees",
+    "ரூவாய்க்கு": "rupees",
+    "ரூவாய்க்கி": "rupees",
+    "ரூவா": "rupees",
+    "ரூபா": "rupees",
     "ரூ": "rupees",
     "க்கு": "",
+    "க்கி": "",
     "க்காக": "",
     "இல்": "",
     "உக்கு": "",
@@ -87,17 +108,43 @@ TAMIL_TRANSLATION_MAP: dict[str, str] = {
     "எண்ணெய்": "oil",
     "மீன்": "fish",
     "கோழி": "chicken",
+    "சிக்கன்": "chicken",
+    "மட்டன்": "mutton",
+    "இறால்": "prawns",
+    "தயிர்": "curd",
+    "நெய்": "ghee",
+    "உப்பு": "salt",
+    "பருப்பு": "dal",
+    "மசாலா": "masala",
+    "மாவு": "flour",
+    "பீட்ரூட்": "beetroot",
+    "மாம்பழம்": "mango",
+    "தேங்காய்": "coconut",
+    "கொத்தமல்லி": "coriander",
+    "கருவேப்பிலை": "curry leaves",
+    "சோப்பு": "soap",
     "ரொட்டி": "bread",
+    "பிரெட்": "bread",
     "சூப்பர்மார்க்கெட்": "supermarket",
     # Dining
     "காபி": "coffee",
     "டீ": "tea",
     "தேநீர்": "tea",
+    "ஜூஸ்": "juice",
     "சாப்பாடு": "meal",
     "உணவு": "food",
     "பிரியாணி": "biryani",
     "தோசை": "dosa",
     "இட்லி": "idli",
+    "பரோட்டா": "parotta",
+    "பொங்கல்": "pongal",
+    "பூரி": "poori",
+    "சப்பாத்தி": "chapati",
+    "வடை": "vada",
+    "பஜ்ஜி": "bajji",
+    "பாயசம்": "payasam",
+    "கேக்": "cake",
+    "ஸ்வீட்": "sweets",
     "ஹோட்டல்": "restaurant",
     # Transport
     "ஆட்டோ": "auto",
@@ -109,6 +156,7 @@ TAMIL_TRANSLATION_MAP: dict[str, str] = {
     "டீசல்": "diesel",
     "கார்": "cab",
     "கேப்": "cab",
+    "டோல்": "toll",
     # Housing & Utilities
     "வாடகை": "rent",
     "மின்சாரம்": "electricity",
@@ -116,20 +164,26 @@ TAMIL_TRANSLATION_MAP: dict[str, str] = {
     "தண்ணீர்": "water",
     "இன்டர்நெட்": "internet",
     "ரீசார்ஜ்": "recharge",
+    "சிலிண்டர்": "gas cylinder",
     # Healthcare / Shopping / Education
     "மருந்து": "medicine",
     "மருத்துவமனை": "hospital",
     "டாக்டர்": "doctor",
     "பார்மசி": "pharmacy",
     "துணி": "clothes",
+    "சட்டை": "shirt",
+    "சேலை": "saree",
+    "ஷூ": "shoes",
     "ஷாப்பிங்": "shopping",
     "புத்தகம்": "book",
     "சினிமா": "movie",
     "படம்": "movie",
+    "ஜிம்": "gym",
+    "விமானம்": "flight",
 }
 
-# Common Tamil suffix stripping for nouns (e.g. பீன்ஸ்க்கு -> பீன்ஸ், பால்ல -> பால்)
-_TAMIL_CASE_SUFFIXES = ("க்கு", "க்காக", "இல்", "உக்கு", "லிருந்து", "இருந்து")
+# Common Tamil suffix stripping for nouns (e.g. பீன்ஸ்க்கு -> பீன்ஸ், ரூபாய்க்கி -> ரூபாய்)
+_TAMIL_CASE_SUFFIXES = ("க்கி", "க்கு", "க்காக", "க்க", "இல்", "உக்கு", "லிருந்து", "இருந்து", "க்")
 
 
 def contains_tamil(text: str) -> bool:
@@ -225,16 +279,37 @@ def translate_tamil_to_english(text: str, use_external: bool = True) -> dict[str
         norm = _rule_based_tamil_to_english(src)
         return {"english_text": norm, "translation_engine": "tanglish-normalizer"}
 
-    if use_external and importlib.util.find_spec("deep_translator") is not None:
-        try:
-            from deep_translator import GoogleTranslator  # type: ignore
+    if use_external:
+        if importlib.util.find_spec("deep_translator") is not None:
+            try:
+                from deep_translator import GoogleTranslator  # type: ignore
 
-            translated = GoogleTranslator(source="ta", target="en").translate(src)
-            if isinstance(translated, str) and translated.strip():
-                return {
-                    "english_text": translated.strip(),
-                    "translation_engine": "google-translate",
-                }
+                translated = GoogleTranslator(source="ta", target="en").translate(src)
+                if isinstance(translated, str) and translated.strip():
+                    return {
+                        "english_text": translated.strip(),
+                        "translation_engine": "google-translate",
+                    }
+            except Exception:
+                pass
+
+        try:
+            resp = requests.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={"client": "gtx", "sl": "ta", "tl": "en", "dt": "t", "q": src},
+                timeout=3.5,
+            )
+            if resp.ok:
+                data = resp.json()
+                if isinstance(data, list) and data and isinstance(data[0], list):
+                    translated = "".join(
+                        str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]
+                    ).strip()
+                    if translated:
+                        return {
+                            "english_text": translated,
+                            "translation_engine": "google-translate-http",
+                        }
         except Exception:
             pass
 

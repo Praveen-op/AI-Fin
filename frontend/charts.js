@@ -67,44 +67,57 @@ function renderCashflowChart(canvas, series, currencyCode = "USD") {
   );
 
   // Gridlines
-  ctx.strokeStyle = "#283548";
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
   ctx.lineWidth = 1;
   ctx.fillStyle = "#94a3b8";
-  ctx.font = "11px sans-serif";
+  ctx.font = "11px Inter, sans-serif";
   ctx.textAlign = "right";
 
   const steps = 4;
   for (let i = 0; i <= steps; i++) {
     const ratio = i / steps;
     const y = pad.top + plotH - ratio * plotH;
+    ctx.save();
+    ctx.setLineDash(i === 0 ? [] : [4, 4]);
     ctx.beginPath();
     ctx.moveTo(pad.left, y);
     ctx.lineTo(w - pad.right, y);
     ctx.stroke();
+    ctx.restore();
     ctx.fillText(formatMoneyShort(maxVal * ratio, currencyCode), pad.left - 8, y + 4);
   }
 
   // Grouped bars
   const groupW = plotW / series.length;
   const barW = Math.min(22, Math.max(8, groupW * 0.28));
-  const gap = 4;
+  const gap = 5;
+
+  function drawRoundedTopBar(x, y, bw, bh, color) {
+    if (bh <= 0) return;
+    const r = Math.min(5, bw / 2, bh);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x, y + bh);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.lineTo(x + bw - r, y);
+    ctx.quadraticCurveTo(x + bw, y, x + bw, y + r);
+    ctx.lineTo(x + bw, y + bh);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   series.forEach((d, idx) => {
     const cx = pad.left + idx * groupW + groupW / 2;
     const incH = (Number(d.income || 0) / maxVal) * plotH;
     const expH = (Number(d.expense || 0) / maxVal) * plotH;
 
-    // Income bar
-    ctx.fillStyle = "#10b981";
-    ctx.fillRect(cx - barW - gap / 2, pad.top + plotH - incH, barW, incH);
-
-    // Expense bar
-    ctx.fillStyle = "#ef4444";
-    ctx.fillRect(cx + gap / 2, pad.top + plotH - expH, barW, expH);
+    drawRoundedTopBar(cx - barW - gap / 2, pad.top + plotH - incH, barW, incH, "#10b981");
+    drawRoundedTopBar(cx + gap / 2, pad.top + plotH - expH, barW, expH, "#ef4444");
 
     // Month label
     ctx.fillStyle = "#cbd5e1";
-    ctx.font = "11px sans-serif";
+    ctx.font = "11px Inter, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(d.month, cx, h - 14);
   });
@@ -167,6 +180,9 @@ function renderCategoryDonut(canvas, legendEl, breakdown, currencyCode = "USD") 
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
     startAngle = endAngle;
 

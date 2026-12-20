@@ -10,6 +10,7 @@ TransactionType = Literal["expense", "income"]
 IngestSource = Literal["manual", "ocr", "voice"]
 CurrencyCode = Literal["INR", "USD", "EUR"]
 AiMode = Literal["python", "qwen"]
+FabMode = Literal["voice", "camera", "off"]
 
 
 class RegisterRequest(BaseModel):
@@ -18,6 +19,7 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     currency: CurrencyCode = "USD"
     ai_mode: AiMode = "qwen"
+    fab_mode: FabMode = "voice"
 
 
 class LoginRequest(BaseModel):
@@ -29,6 +31,7 @@ class UserSettingsUpdate(BaseModel):
     currency: CurrencyCode | None = None
     name: str | None = Field(default=None, min_length=1, max_length=80)
     ai_mode: AiMode | None = None
+    fab_mode: FabMode | None = None
 
 
 class UserProfile(BaseModel):
@@ -37,6 +40,7 @@ class UserProfile(BaseModel):
     name: str
     currency: CurrencyCode = "USD"
     ai_mode: AiMode = "qwen"
+    fab_mode: FabMode = "voice"
     created_at: str
 
 
@@ -65,6 +69,7 @@ class TextIngestRequest(BaseModel):
     subcategory: str | None = None
     language: Literal["ta", "en"] = "en"
     voice_engine: str | None = None
+    require_confirmation: bool = True
 
 
 class TransactionUpdateRequest(BaseModel):

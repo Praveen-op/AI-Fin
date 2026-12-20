@@ -56,7 +56,7 @@ origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()] or 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_credentials=True,
+    allow_credentials=(origins != ["*"]),
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -42,12 +42,6 @@ async def validate_and_check_duplicates(
     if not str(draft.get("item") or "").strip() and not str(draft.get("merchant") or "").strip():
         warnings.append("Missing both item and merchant name; please verify before approving.")
 
-    confidence = float(draft.get("confidence", 1.0))
-    if confidence < 0.6:
-        warnings.append(
-            f"Low classification confidence ({int(confidence * 100)}%); review the suggested category."
-        )
-
     if numeric_amount > 0 and parsed_date is not None:
         min_date = (parsed_date - timedelta(days=1)).isoformat()
         max_date = (parsed_date + timedelta(days=1)).isoformat()

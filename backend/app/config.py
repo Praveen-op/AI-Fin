@@ -31,7 +31,6 @@ class Settings:
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
-    use_mock_db: bool = _parse_bool(os.getenv("USE_MOCK_DB"), default=True)
     mongodb_uri: str = (
         os.getenv("MONGODB_URI")
         or os.getenv("MONGO_URI")
@@ -40,6 +39,10 @@ class Settings:
         or "mongodb://localhost:27017"
     )
     mongodb_db: str = os.getenv("MONGODB_DB", "fintrack_ai")
+    use_mock_db: bool = _parse_bool(
+        os.getenv("USE_MOCK_DB"),
+        default=not (mongodb_uri.startswith("mongodb+srv://")),
+    )
 
     ocr_model: str = os.getenv("OCR_MODEL", "ocria-nano-1.5")
     whisper_model: str = os.getenv("WHISPER_MODEL", "base")

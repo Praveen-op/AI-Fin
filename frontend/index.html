@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FinTrack AI — Smart Personal Finance</title>
-  <link rel="stylesheet" href="/static/styles.css?v=14" />
+  <link rel="stylesheet" href="/static/styles.css?v=32" />
 </head>
 <body>
   <!-- Auth Gate -->
@@ -70,21 +70,53 @@
         <div class="brand-logo">FT</div>
         <div>
           <h2>FinTrack AI</h2>
-          <span id="db-mode-badge" class="badge badge-neutral">Checking...</span>
         </div>
       </div>
 
       <nav class="nav-links">
-        <button class="nav-btn active" data-view="dashboard" type="button">Dashboard</button>
-        <button class="nav-btn" data-view="ingest" type="button">Capture &amp; Add</button>
+        <button class="nav-btn active" data-view="dashboard" type="button">
+          <span class="nav-btn-label">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+            Dashboard
+          </span>
+        </button>
+        <button class="nav-btn" data-view="ingest" type="button">
+          <span class="nav-btn-label">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            Capture &amp; Add
+          </span>
+        </button>
         <button class="nav-btn" data-view="confirmations" type="button">
-          Confirmations
+          <span class="nav-btn-label">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            Confirmations
+          </span>
           <span id="pending-badge" class="pill-count hidden">0</span>
         </button>
-        <button class="nav-btn" data-view="transactions" type="button">Transactions</button>
-        <button class="nav-btn" data-view="categories" type="button">Rules &amp; Categories</button>
-        <button class="nav-btn" data-view="assistant" type="button">AI Assistant</button>
-        <button class="nav-btn" data-view="settings" type="button">Settings</button>
+        <button class="nav-btn" data-view="transactions" type="button">
+          <span class="nav-btn-label">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            Transactions
+          </span>
+        </button>
+        <button class="nav-btn" data-view="categories" type="button">
+          <span class="nav-btn-label">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            Rules &amp; Categories
+          </span>
+        </button>
+        <button class="nav-btn" data-view="assistant" type="button">
+          <span class="nav-btn-label">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            AI Assistant
+          </span>
+        </button>
+        <button class="nav-btn" data-view="settings" type="button">
+          <span class="nav-btn-label">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            Settings
+          </span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -181,16 +213,21 @@
         <header class="page-header">
           <div>
             <h1>Capture &amp; Add Transactions</h1>
-            <p class="muted">All channels flow through the Unified Extraction, Classification &amp; Dedup Pipeline</p>
+            <p class="muted">Voice, receipt scan, and manual entry</p>
           </div>
-          <div id="engine-pills" class="engine-pills"></div>
+          <div class="header-actions">
+            <label class="common-confirm-banner checkbox-row">
+              <input id="common-confirm-flag" type="checkbox" />
+              <span>Review in queue first</span>
+            </label>
+          </div>
         </header>
 
         <div class="three-col">
           <!-- Manual Entry -->
           <!-- 1. Voice Capture -->
           <article class="card">
-            <h3>Voice Capture (Google STT / Whisper)</h3>
+            <h3>Voice Capture</h3>
             <div class="stack">
               <label>
                 <span>Voice Language</span>
@@ -222,38 +259,22 @@
                 </label>
                 <button class="btn btn-secondary" type="submit">Transcribe Audio File</button>
               </form>
-
-              <hr class="divider" />
-
-              <form id="voice-text-form" class="stack">
-                <label>
-                  <span>Transcript Fallback (Spoken Phrase)</span>
-                  <textarea id="voice-text-input" rows="3" placeholder="Spent 500 rupees on carrot / கேரட் 500 ரூபாய் வாங்கினேன்"></textarea>
-                </label>
-                <button class="btn btn-secondary" type="submit">Parse Voice Transcript</button>
-              </form>
             </div>
           </article>
 
           <!-- 2. OCR Receipt Capture -->
           <article class="card">
-            <h3>OCR Receipt Upload (OCRia-nano 1.5 + LiteParse)</h3>
+            <h3>OCR Receipt Upload</h3>
             <form id="ocr-file-form" class="stack">
               <label>
                 <span>Receipt Image, PDF, or Text File</span>
                 <input id="ocr-file-input" type="file" accept="image/*,.pdf,.txt,.md" required />
               </label>
-              <button class="btn btn-primary" type="submit">Parse Receipt File</button>
-            </form>
-
-            <hr class="divider" />
-
-            <form id="ocr-text-form" class="stack">
-              <label>
-                <span>Or Paste Receipt Text / Markdown</span>
-                <textarea id="ocr-text-input" rows="5" placeholder="Starbucks Coffee&#10;Iced Oat Latte 6.25&#10;Croissant 4.50&#10;Total: $10.75&#10;Date: 2026-12-13"></textarea>
-              </label>
-              <button class="btn btn-secondary" type="submit">Run OCR Text Pipeline</button>
+              <div class="two-col-tight">
+                <button class="btn btn-primary" type="submit">Parse Receipt File</button>
+                <button id="ocr-camera-btn" class="btn btn-secondary" type="button">Capture Photo</button>
+              </div>
+              <input id="ocr-camera-input" type="file" accept="image/*" capture="environment" class="hidden" />
             </form>
           </article>
 
@@ -288,7 +309,7 @@
                   <input id="manual-date" type="date" />
                 </label>
                 <label>
-                  <span>Category (optional override)</span>
+                  <span>Category</span>
                   <select id="manual-category">
                     <option value="">Auto-classify</option>
                   </select>
@@ -298,18 +319,17 @@
                 <span>Description / Notes</span>
                 <input id="manual-description" type="text" placeholder="Optional details" />
               </label>
-              <label class="checkbox-row">
-                <input id="manual-confirm-flag" type="checkbox" />
-                <span>Send to confirmation queue instead of posting immediately</span>
-              </label>
               <button class="btn btn-primary" type="submit">Add Transaction</button>
             </form>
           </article>
         </div>
 
         <article id="ingest-preview" class="card hidden">
-          <h3>Latest Pipeline Output</h3>
-          <pre id="ingest-preview-json" class="code-box"></pre>
+          <div class="card-header">
+            <h3>Latest Capture Summary</h3>
+            <div id="ingest-preview-badges" class="header-actions"></div>
+          </div>
+          <div id="ingest-preview-body" class="stack"></div>
         </article>
       </section>
 
@@ -449,10 +469,10 @@
           </div>
           <div class="header-actions">
             <select id="assistant-mode-select" style="width: auto;">
-              <option value="qwen">Qwen 2.5 (Ollama)</option>
-              <option value="python">Python (Without Qwen)</option>
+              <option value="qwen">AI Model Mode</option>
+              <option value="python">Standard Mode (Offline)</option>
             </select>
-            <span id="assistant-ollama-badge" class="badge badge-neutral">Checking Ollama...</span>
+            <span id="assistant-ollama-badge" class="badge badge-neutral">Checking AI status...</span>
           </div>
         </header>
 
@@ -492,37 +512,121 @@
         <header class="page-header">
           <div>
             <h1>Account, Currency &amp; AI Settings</h1>
-            <p class="muted">Choose your display currency and AI Assistant mode</p>
+            <p class="muted">Choose your display currency, assistant mode, and view live service status</p>
           </div>
         </header>
 
-        <article class="card" style="max-width: 520px;">
-          <h3>Display, AI Engine &amp; Profile</h3>
-          <form id="settings-form" class="stack">
-            <label>
-              <span>Full Name</span>
-              <input id="settings-name" type="text" required />
-            </label>
-            <label>
-              <span>Display Currency</span>
-              <select id="settings-currency">
-                <option value="INR">Indian Rupee — INR (₹)</option>
-                <option value="USD">US Dollar — USD ($)</option>
-                <option value="EUR">Euro — EUR (€)</option>
-              </select>
-            </label>
-            <label>
-              <span>AI Assistant Engine</span>
-              <select id="settings-ai-mode">
-                <option value="qwen">With Qwen 2.5 (Ollama Local LLM)</option>
-                <option value="python">Without Qwen (Python — Fast Offline)</option>
-              </select>
-            </label>
-            <button class="btn btn-primary" type="submit">Save Settings</button>
-          </form>
-        </article>
+        <div class="two-col">
+          <article class="card">
+            <h3>Display, AI Engine &amp; Profile</h3>
+            <form id="settings-form" class="stack">
+              <label>
+                <span>Full Name</span>
+                <input id="settings-name" type="text" required />
+              </label>
+              <label>
+                <span>Display Currency</span>
+                <select id="settings-currency">
+                  <option value="INR">Indian Rupee — INR (₹)</option>
+                  <option value="USD">US Dollar — USD ($)</option>
+                  <option value="EUR">Euro — EUR (€)</option>
+                </select>
+              </label>
+              <label>
+                <span>AI Assistant Mode</span>
+                <select id="settings-ai-mode">
+                  <option value="qwen">AI Model Mode (Smart Responses)</option>
+                  <option value="python">Standard Mode (Fast Offline)</option>
+                </select>
+              </label>
+              <label>
+                <span>Floating Quick Button</span>
+                <select id="settings-fab-mode">
+                  <option value="voice">Voice Capture (Mic)</option>
+                  <option value="camera">Receipt Photo Capture (Camera)</option>
+                  <option value="off">Hidden</option>
+                </select>
+              </label>
+              <button class="btn btn-primary" type="submit">Save Settings</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>Live Service Status</h3>
+              <button id="refresh-settings-status-btn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+            </div>
+            <div class="stack">
+              <div class="service-status-row">
+                <div class="service-status-info">
+                  <span class="service-status-title">OCR Receipt Scanner</span>
+                  <span id="settings-ocr-desc" class="muted">Checking scanner availability...</span>
+                </div>
+                <span id="settings-ocr-status" class="badge badge-neutral live-pill">
+                  <span class="live-dot"></span>
+                  <span>Checking...</span>
+                </span>
+              </div>
+
+              <div class="service-status-row">
+                <div class="service-status-info">
+                  <span class="service-status-title">Voice Recognition</span>
+                  <span id="settings-voice-desc" class="muted">Checking audio transcription...</span>
+                </div>
+                <span id="settings-voice-status" class="badge badge-neutral live-pill">
+                  <span class="live-dot"></span>
+                  <span>Checking...</span>
+                </span>
+              </div>
+
+              <div class="service-status-row">
+                <div class="service-status-info">
+                  <span class="service-status-title">AI Assistant Service</span>
+                  <span id="settings-ai-desc" class="muted">Checking assistant availability...</span>
+                </div>
+                <span id="settings-ai-status" class="badge badge-neutral live-pill">
+                  <span class="live-dot"></span>
+                  <span>Checking...</span>
+                </span>
+              </div>
+
+              <div class="service-status-row">
+                <div class="service-status-info">
+                  <span class="service-status-title">Database Storage</span>
+                  <span id="settings-db-desc" class="muted">Checking database connection...</span>
+                </div>
+                <span id="settings-db-status" class="badge badge-neutral live-pill">
+                  <span class="live-dot"></span>
+                  <span>Checking...</span>
+                </span>
+              </div>
+            </div>
+          </article>
+        </div>
       </section>
     </main>
+
+    <!-- Floating Quick Voice Capture -->
+    <div id="floating-voice-wrap" class="floating-voice-wrap">
+      <div id="floating-voice-pill" class="floating-voice-pill hidden" aria-live="polite">
+        <span class="rec-dot"></span>
+        <span id="floating-voice-text">Listening...</span>
+      </div>
+      <button
+        id="floating-voice-btn"
+        class="floating-voice-btn"
+        type="button"
+        title="Quick Voice Capture"
+        aria-label="Quick Voice Capture"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" y1="19" x2="12" y2="23"/>
+          <line x1="8" y1="23" x2="16" y2="23"/>
+        </svg>
+      </button>
+    </div>
   </div>
 
   <!-- Edit Transaction Modal -->
@@ -578,7 +682,26 @@
     </div>
   </div>
 
-  <script src="/static/charts.js?v=14"></script>
-  <script src="/static/app.js?v=14"></script>
+  <!-- Camera Capture Modal -->
+  <div id="camera-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="card-header">
+        <h3>Capture Receipt Photo</h3>
+      </div>
+      <div class="stack">
+        <video id="camera-video" class="camera-video" autoplay playsinline muted></video>
+        <canvas id="camera-snap-canvas" class="hidden"></canvas>
+        <div class="modal-actions">
+          <button id="camera-cancel-btn" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="camera-file-fallback-btn" class="btn btn-secondary" type="button">Choose Image</button>
+          <button id="camera-snap-btn" class="btn btn-primary" type="button">Capture &amp; Scan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/config.js?v=32"></script>
+  <script src="/static/charts.js?v=32"></script>
+  <script src="/static/app.js?v=32"></script>
 </body>
 </html>

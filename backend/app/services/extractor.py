@@ -698,9 +698,9 @@ def _extract_merchant_and_item(text: str, explicit_merchant: str = "", explicit_
         return re.sub(r"\s+", " ", " ".join(tokens_clean)).strip(" .,-:")
 
     if not item:
-        # Pattern A: "Add Carrot for 500 Rupees", "Bought iced latte at Starbucks", "Ordered pizza"
+        # Pattern A: "Add Carrot for 500 Rupees", "Bought iced latte at Starbucks", "I ate biryani for 100 rupees"
         action_m = re.search(
-            r"\b(?:add|log|record|bought|purchased|ordered)\s+([^\n\r]+)",
+            r"\b(?:add|log|record|bought|purchased|ordered|ate|drank|eat)\s+([^\n\r]+)",
             text,
             re.IGNORECASE,
         )
@@ -754,7 +754,7 @@ def _extract_merchant_and_item(text: str, explicit_merchant: str = "", explicit_
         # Clean bilingual fallback before full raw text truncation
         cleaned_summary = _strip_currency_phrases(text)
         cleaned_summary = re.sub(
-            r"\b(?:bought|purchased|spent|paid|received|added|add)\b",
+            r"\b(?:bought|purchased|spent|paid|received|added|add|ate|drank|eat)\b",
             " ",
             cleaned_summary,
             flags=re.IGNORECASE,

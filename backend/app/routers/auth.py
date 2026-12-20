@@ -31,6 +31,7 @@ async def register_user(payload: RegisterRequest, db: Any = Depends(get_db)) -> 
         "name": payload.name.strip(),
         "currency": payload.currency,
         "ai_mode": payload.ai_mode,
+        "fab_mode": payload.fab_mode,
         "password_hash": hash_password(payload.password),
         "created_at": now,
     }
@@ -86,6 +87,8 @@ async def update_user_settings(
         updates["name"] = payload.name.strip()
     if payload.ai_mode is not None:
         updates["ai_mode"] = payload.ai_mode
+    if payload.fab_mode is not None:
+        updates["fab_mode"] = payload.fab_mode
 
     if updates:
         await db["users"].update_one({"_id": current_user["id"]}, {"$set": updates})

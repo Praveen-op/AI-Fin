@@ -7,7 +7,11 @@ const state = {
   user: null,
   currency: localStorage.getItem("fintrack_currency") || "USD",
   aiMode: localStorage.getItem("fintrack_ai_mode") || "qwen",
+  fabMode: localStorage.getItem("fintrack_fab_mode") || "voice",
   activeView: "dashboard",
+  latestCapture: null,
+  editTarget: { id: "", kind: "transaction" },
+  cameraStream: null,
   categoriesCatalog: {},
   mediaRecorder: null,
   recordedChunks: [],
@@ -16,6 +20,7 @@ const state = {
   speechInterimText: "",
   waveAnimId: null,
   audioCtx: null,
+  isVoiceCapturing: false,
   askRec: null,
   askRecorder: null,
   askChunks: [],
@@ -46,6 +51,11 @@ function todayIsoStr() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function getApiBase() {
+  const raw = window.FINTRACK_API_BASE || localStorage.getItem("fintrack_api_base") || "";
+  return String(raw).trim().replace(/\/+$/, "");
+}
+
 async function apiFetch(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (state.token) {
@@ -55,7 +65,8 @@ async function apiFetch(path, options = {}) {
     headers["Content-Type"] = "application/json";
   }
 
-  const res = await fetch(path, { ...options, headers });
+  const url = path.startsWith("http") ? path : `${getApiBase()}${path}`;
+  const res = await fetch(url, { ...options, headers });
   if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/register") {
     logout();
     throw new Error("Session expired. Please sign in again.");
@@ -140,6 +151,10 @@ async function setSession(authData) {
     state.aiMode = authData.user.ai_mode;
     localStorage.setItem("fintrack_ai_mode", state.aiMode);
   }
+  if (authData.user?.fab_mode) {
+    state.fabMode = authData.user.fab_mode;
+    localStorage.setItem("fintrack_fab_mode", state.fabMode);
+  }
   localStorage.setItem("fintrack_token", state.token);
   await enterApp();
 }
@@ -147,6 +162,21 @@ async function setSession(authData) {
 function logout() {
   state.token = "";
   state.user = null;
+  state.isVoiceCapturing = false;
+  if (state.speechRecognition) {
+    try { state.speechRecognition.stop(); } catch { /* ignore */ }
+    state.speechRecognition = null;
+  }
+  if (state.mediaRecorder && state.mediaRecorder.state !== "inactive") {
+    try { state.mediaRecorder.stop(); } catch { /* ignore */ }
+  }
+  if (state.cameraStream) {
+    state.cameraStream.getTracks().forEach((t) => t.stop());
+    state.cameraStream = null;
+  }
+  $("camera-modal")?.classList.add("hidden");
+  $("floating-voice-btn")?.classList.remove("is-recording");
+  $("floating-voice-pill")?.classList.add("hidden");
   localStorage.removeItem("fintrack_token");
   $("app-shell").classList.add("hidden");
   $("auth-view").classList.remove("hidden");
@@ -168,9 +198,108 @@ function syncCurrencyUI() {
   localStorage.setItem("fintrack_ai_mode", aiMode);
   if ($("settings-ai-mode")) $("settings-ai-mode").value = aiMode;
   if ($("assistant-mode-select")) $("assistant-mode-select").value = aiMode;
+
+  const fabMode = state.user?.fab_mode || state.fabMode || localStorage.getItem("fintrack_fab_mode") || "voice";
+  state.fabMode = fabMode;
+  localStorage.setItem("fintrack_fab_mode", fabMode);
+  if ($("settings-fab-mode")) $("settings-fab-mode").value = fabMode;
+  syncFloatingButtonUI();
+}
+
+const FAB_MIC_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>`;
+const FAB_STOP_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
+const FAB_CAMERA_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
+
+function syncFloatingButtonUI(recordingActive = state.isVoiceCapturing, pillText = "") {
+  const wrap = $("floating-voice-wrap");
+  const fab = $("floating-voice-btn");
+  const pill = $("floating-voice-pill");
+  const pillLabel = $("floating-voice-text");
+  const mode = state.fabMode || localStorage.getItem("fintrack_fab_mode") || "voice";
+  if (!wrap || !fab) return;
+
+  if (mode === "off") {
+    wrap.classList.add("hidden");
+    return;
+  }
+  wrap.classList.remove("hidden");
+
+  if (mode === "camera") {
+    fab.classList.remove("is-recording");
+    fab.classList.add("is-camera");
+    fab.innerHTML = FAB_CAMERA_SVG;
+    fab.title = "Quick Receipt Photo Capture";
+    fab.setAttribute("aria-label", fab.title);
+    if (pill) {
+      if (pillText) {
+        if (pillLabel) pillLabel.textContent = pillText;
+        pill.classList.remove("hidden");
+      } else {
+        pill.classList.add("hidden");
+      }
+    }
+    return;
+  }
+
+  fab.classList.remove("is-camera");
+  fab.classList.toggle("is-recording", Boolean(recordingActive));
+  fab.innerHTML = recordingActive ? FAB_STOP_SVG : FAB_MIC_SVG;
+  fab.title = recordingActive ? "Stop & Save Voice Capture" : "Quick Voice Capture";
+  fab.setAttribute("aria-label", fab.title);
+  if (pill) {
+    if (pillText) {
+      if (pillLabel) pillLabel.textContent = pillText;
+      pill.classList.remove("hidden");
+    } else if (!recordingActive) {
+      pill.classList.add("hidden");
+    }
+  }
+}
+
+const VALID_VIEWS = new Set([
+  "dashboard",
+  "ingest",
+  "confirmations",
+  "transactions",
+  "categories",
+  "assistant",
+  "settings",
+]);
+
+function getSavedView() {
+  const fromHash = (window.location.hash || "").replace(/^#/, "").trim();
+  if (VALID_VIEWS.has(fromHash)) return fromHash;
+  const fromStorage = (localStorage.getItem("fintrack_active_view") || "").trim();
+  if (VALID_VIEWS.has(fromStorage)) return fromStorage;
+  return "dashboard";
+}
+
+function applyActiveViewDOM(viewName) {
+  state.activeView = viewName;
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === viewName);
+  });
+  document.querySelectorAll(".view").forEach((sec) => {
+    sec.classList.toggle("hidden", sec.id !== `view-${viewName}`);
+  });
+}
+
+async function loadViewData(viewName) {
+  if (viewName === "dashboard") await loadDashboard();
+  if (viewName === "ingest") await loadEngines();
+  if (viewName === "confirmations") await loadConfirmations();
+  if (viewName === "transactions") await loadTransactions();
+  if (viewName === "categories") await loadCategories();
+  if (viewName === "assistant") await loadAssistantStatus();
+  if (viewName === "settings") {
+    syncCurrencyUI();
+    await Promise.all([loadHealth(), loadEngines(), loadAssistantStatus()]);
+  }
 }
 
 async function enterApp() {
+  const initialView = getSavedView();
+  applyActiveViewDOM(initialView);
   $("auth-view").classList.add("hidden");
   $("app-shell").classList.remove("hidden");
   $("user-name-label").textContent = state.user?.name || "User";
@@ -179,7 +308,8 @@ async function enterApp() {
   $("manual-date").value = todayIsoStr();
   syncCurrencyUI();
 
-  await Promise.all([loadHealth(), loadCategories(), loadDashboard(), loadConfirmationsCount()]);
+  await Promise.all([loadHealth(), loadCategories(), loadConfirmationsCount()]);
+  await switchView(initialView);
 }
 
 // --- Navigation ---
@@ -187,46 +317,69 @@ function setupNav() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
+  window.addEventListener("hashchange", () => {
+    if (!state.token) return;
+    const target = (window.location.hash || "").replace(/^#/, "").trim();
+    if (VALID_VIEWS.has(target) && target !== state.activeView) {
+      switchView(target);
+    }
+  });
 }
 
 async function switchView(viewName) {
-  state.activeView = viewName;
-  document.querySelectorAll(".nav-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.view === viewName);
-  });
-  document.querySelectorAll(".view").forEach((sec) => {
-    sec.classList.toggle("hidden", sec.id !== `view-${viewName}`);
-  });
-
-  if (viewName === "dashboard") await loadDashboard();
-  if (viewName === "ingest") await loadEngines();
-  if (viewName === "confirmations") await loadConfirmations();
-  if (viewName === "transactions") await loadTransactions();
-  if (viewName === "categories") await loadCategories();
-  if (viewName === "assistant") await loadAssistantStatus();
-  if (viewName === "settings") syncCurrencyUI();
+  const target = VALID_VIEWS.has(viewName) ? viewName : "dashboard";
+  localStorage.setItem("fintrack_active_view", target);
+  if (window.location.hash !== `#${target}`) {
+    history.replaceState(null, "", `#${target}`);
+  }
+  applyActiveViewDOM(target);
+  await loadViewData(target);
 }
 
 // --- Health & Categories ---
 async function loadHealth() {
   try {
     const h = await apiFetch("/api/health");
-    const badge = $("db-mode-badge");
-    badge.textContent = h.db_mode === "mock" ? "In-Memory DB" : "MongoDB";
+    const dbLive = h.db_mode !== "mock";
+    setLiveStatusPill($("settings-db-status"), dbLive, dbLive ? "Live" : "In-Memory");
+    if ($("settings-db-desc")) {
+      $("settings-db-desc").textContent = dbLive
+        ? "Cloud database connection is active"
+        : "Running in local in-memory mode";
+    }
   } catch {
-    // ignore
+    setLiveStatusPill($("settings-db-status"), false, "Offline");
+    if ($("settings-db-desc")) {
+      $("settings-db-desc").textContent = "Unable to verify database status";
+    }
   }
+}
+
+function setLiveStatusPill(pillEl, isLive, labelText) {
+  if (!pillEl) return;
+  pillEl.className = `badge ${isLive ? "badge-healthy" : "badge-warning"} live-pill`;
+  pillEl.innerHTML = `<span class="live-dot ${isLive ? "is-live" : "is-warn"}"></span><span>${escapeHtml(labelText)}</span>`;
 }
 
 async function loadEngines() {
   try {
     const res = await apiFetch("/api/ingest/engines");
-    const ocrLabel = res.ocr?.native_ocria_ready ? "OCRia-nano 1.5 Ready" : "OCR Fallback Active";
-    const voiceLabel = res.voice?.audio_decode_ready ? "Whisper Ready" : "Transcript Fallback";
-    $("engine-pills").innerHTML = `
-      <span class="badge ${res.ocr?.native_ocria_ready ? "badge-healthy" : "badge-warning"}">${ocrLabel}</span>
-      <span class="badge ${res.voice?.audio_decode_ready ? "badge-healthy" : "badge-warning"}">${voiceLabel}</span>
-    `;
+    const ocrLive = Boolean(res.ocr?.native_ocria_ready);
+    const voiceLive = Boolean(res.voice?.audio_decode_ready);
+
+    setLiveStatusPill($("settings-ocr-status"), ocrLive, ocrLive ? "Live" : "Fallback Ready");
+    if ($("settings-ocr-desc")) {
+      $("settings-ocr-desc").textContent = ocrLive
+        ? "Receipt image & PDF scanning is active"
+        : "Built-in text & PDF extraction fallback is active";
+    }
+
+    setLiveStatusPill($("settings-voice-status"), voiceLive, voiceLive ? "Live" : "Transcript Mode");
+    if ($("settings-voice-desc")) {
+      $("settings-voice-desc").textContent = voiceLive
+        ? "Microphone & audio file transcription is active"
+        : "Live browser speech & transcript input ready";
+    }
   } catch {
     // ignore
   }
@@ -374,11 +527,136 @@ async function loadConfirmationsCount() {
 
 // --- Ingestion ---
 function showIngestPreview(data) {
-  $("ingest-preview").classList.remove("hidden");
-  $("ingest-preview-json").textContent = JSON.stringify(data, null, 2);
+  const card = $("ingest-preview");
+  const badgesEl = $("ingest-preview-badges");
+  const bodyEl = $("ingest-preview-body");
+  if (!card || !badgesEl || !bodyEl) return;
+
+  state.latestCapture = data;
+  card.classList.remove("hidden");
+  const isConfirmed = data.status === "confirmed";
+  const record = data.transaction || data.confirmation || {};
+  const validation = data.validation || {};
+  const errors = record.errors || validation.errors || [];
+  const warnings = record.warnings || validation.warnings || [];
+  const duplicates = record.duplicates || validation.duplicates || [];
+
+  const sourceMap = { voice: "Voice", ocr: "Receipt Scan", manual: "Manual" };
+  const sourceLabel = sourceMap[record.source] || "Entry";
+  const txType = (record.type || "expense").toLowerCase();
+  const typeLabel = txType === "income" ? "Income" : "Expense";
+  const amountText = formatMoney(record.amount || 0, state.currency);
+  const categoryText = record.subcategory
+    ? `${record.category || "Uncategorized"} · ${record.subcategory}`
+    : (record.category || "Uncategorized");
+
+  badgesEl.innerHTML = `
+    <span class="badge badge-neutral">${escapeHtml(sourceLabel)}</span>
+    <span class="badge ${isConfirmed ? "badge-healthy" : "badge-warning"}">
+      ${isConfirmed ? "Saved to Ledger" : "Pending Confirmation"}
+    </span>
+    ${record.id ? `<button id="ingest-preview-edit-btn" class="btn btn-primary btn-sm" type="button">Edit</button>` : ""}
+    <button id="ingest-preview-nav-btn" class="btn btn-secondary btn-sm" type="button">
+      ${isConfirmed ? "View Transactions" : "Review Queue"}
+    </button>
+  `;
+  $("ingest-preview-edit-btn")?.addEventListener("click", () => {
+    openEditModal(record, isConfirmed ? "transaction" : "confirmation");
+  });
+  $("ingest-preview-nav-btn")?.addEventListener("click", () => {
+    switchView(isConfirmed ? "transactions" : "confirmations");
+  });
+
+  const parts = [];
+  parts.push(`
+    <div class="preview-grid">
+      <div class="preview-field">
+        <span class="preview-label">Type</span>
+        <span class="preview-value">${escapeHtml(typeLabel)}</span>
+      </div>
+      <div class="preview-field">
+        <span class="preview-label">Amount</span>
+        <span class="preview-value ${txType === "income" ? "positive" : "negative"}">${escapeHtml(amountText)}</span>
+      </div>
+      <div class="preview-field">
+        <span class="preview-label">Item</span>
+        <span class="preview-value">${escapeHtml(record.item || "—")}</span>
+      </div>
+      <div class="preview-field">
+        <span class="preview-label">Merchant</span>
+        <span class="preview-value">${escapeHtml(record.merchant || "—")}</span>
+      </div>
+      <div class="preview-field">
+        <span class="preview-label">Category</span>
+        <span class="preview-value">${escapeHtml(categoryText)}</span>
+      </div>
+      <div class="preview-field">
+        <span class="preview-label">Date</span>
+        <span class="preview-value">${escapeHtml(record.date || "—")}</span>
+      </div>
+    </div>
+  `);
+
+  if (data.original_transcript && data.transcript) {
+    parts.push(
+      `<div class="muted">Spoken: "${escapeHtml(data.original_transcript)}" &rarr; Parsed: "${escapeHtml(data.transcript)}"</div>`
+    );
+  } else if (data.transcript) {
+    parts.push(`<div class="muted">Spoken: "${escapeHtml(data.transcript)}"</div>`);
+  } else if (record.description && record.description.trim() !== (record.item || "").trim()) {
+    const cleanDesc = record.description.trim();
+    const shortDesc = cleanDesc.length > 140 ? `${cleanDesc.slice(0, 140)}...` : cleanDesc;
+    parts.push(`<div class="muted">Notes: ${escapeHtml(shortDesc)}</div>`);
+  }
+
+  errors.forEach((err) => {
+    parts.push(`<div class="alert alert-error">${escapeHtml(err)}</div>`);
+  });
+  warnings.forEach((w) => {
+    parts.push(`<div class="alert alert-warn">${escapeHtml(w)}</div>`);
+  });
+
+  if (Array.isArray(duplicates) && duplicates.length > 0) {
+    const rowsHtml = duplicates
+      .slice(0, 5)
+      .map(
+        (d) => `
+          <tr>
+            <td>${escapeHtml(d.date || "—")}</td>
+            <td>${escapeHtml(d.merchant || "—")}</td>
+            <td>${escapeHtml(d.item || "—")}</td>
+            <td>${escapeHtml(d.category || "—")}</td>
+            <td class="right">${escapeHtml(formatMoney(d.amount || 0, state.currency))}</td>
+          </tr>
+        `
+      )
+      .join("");
+    parts.push(`
+      <details>
+        <summary class="muted" style="cursor:pointer;">View ${duplicates.length} matching transaction(s)</summary>
+        <div class="table-wrap" style="margin-top:8px;">
+          <table>
+            <thead><tr><th>Date</th><th>Merchant</th><th>Item</th><th>Category</th><th class="right">Amount</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </details>
+    `);
+  }
+
+  bodyEl.innerHTML = parts.join("");
 }
 
 function setupIngest() {
+  const commonConfirmEl = $("common-confirm-flag");
+  if (commonConfirmEl) {
+    commonConfirmEl.checked = localStorage.getItem("fintrack_require_confirmation") === "true";
+    commonConfirmEl.addEventListener("change", (e) => {
+      localStorage.setItem("fintrack_require_confirmation", e.target.checked ? "true" : "false");
+    });
+  }
+  const shouldConfirm = () => Boolean($("common-confirm-flag")?.checked);
+
   $("manual-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -390,7 +668,7 @@ function setupIngest() {
         date: $("manual-date").value || null,
         category: $("manual-category").value || null,
         description: $("manual-description").value.trim(),
-        require_confirmation: $("manual-confirm-flag").checked,
+        require_confirmation: shouldConfirm(),
       };
       const res = await apiFetch("/api/ingest/manual", {
         method: "POST",
@@ -406,35 +684,101 @@ function setupIngest() {
     }
   });
 
+  async function submitOcrFile(file, filename = "receipt.jpg") {
+    if (!file) return;
+    syncFloatingButtonUI(false, "Scanning receipt...");
+    try {
+      const fd = new FormData();
+      fd.append("file", file, file.name || filename);
+      fd.append("require_confirmation", shouldConfirm() ? "true" : "false");
+      const res = await apiFetch("/api/ingest/ocr", { method: "POST", body: fd });
+      showIngestPreview(res);
+      showToast(res.status === "confirmed" ? "Receipt parsed and posted!" : "Receipt parsed and queued for confirmation.");
+      await loadConfirmationsCount();
+      if (state.activeView === "dashboard") await loadDashboard();
+      else if (state.activeView === "transactions") await loadTransactions();
+      else if (state.activeView === "confirmations") await loadConfirmations();
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      syncFloatingButtonUI(false, "");
+    }
+  }
+
+  function closeCameraModal() {
+    if (state.cameraStream) {
+      state.cameraStream.getTracks().forEach((t) => t.stop());
+      state.cameraStream = null;
+    }
+    const video = $("camera-video");
+    if (video) video.srcObject = null;
+    $("camera-modal")?.classList.add("hidden");
+  }
+
+  async function triggerCameraCapture() {
+    const isCoarsePointer = window.matchMedia?.("(pointer: coarse)")?.matches;
+    if (isCoarsePointer || !navigator.mediaDevices?.getUserMedia || !window.isSecureContext) {
+      $("ocr-camera-input")?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      state.cameraStream = stream;
+      const video = $("camera-video");
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+      }
+      $("camera-modal")?.classList.remove("hidden");
+    } catch {
+      $("ocr-camera-input")?.click();
+    }
+  }
+
   $("ocr-file-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const file = $("ocr-file-input").files[0];
-    if (!file) return;
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await apiFetch("/api/ingest/ocr", { method: "POST", body: fd });
-      showIngestPreview(res);
-      showToast("Receipt parsed and queued for confirmation.");
-      await loadConfirmationsCount();
-    } catch (err) {
-      showToast(err.message);
-    }
+    await submitOcrFile(file);
   });
 
-  $("ocr-text-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      const res = await apiFetch("/api/ingest/ocr-text", {
-        method: "POST",
-        body: JSON.stringify({ text: $("ocr-text-input").value }),
-      });
-      showIngestPreview(res);
-      showToast("OCR text parsed and queued for confirmation.");
-      await loadConfirmationsCount();
-    } catch (err) {
-      showToast(err.message);
+  $("ocr-camera-btn")?.addEventListener("click", triggerCameraCapture);
+  $("ocr-camera-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      await submitOcrFile(file, file.name || "receipt-photo.jpg");
+      e.target.value = "";
     }
+  });
+  $("camera-cancel-btn")?.addEventListener("click", closeCameraModal);
+  $("camera-file-fallback-btn")?.addEventListener("click", () => {
+    closeCameraModal();
+    $("ocr-camera-input")?.click();
+  });
+  $("camera-snap-btn")?.addEventListener("click", async () => {
+    const video = $("camera-video");
+    const canvas = $("camera-snap-canvas");
+    if (!video || !canvas || !video.videoWidth) {
+      showToast("Camera not ready yet.");
+      return;
+    }
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    closeCameraModal();
+    canvas.toBlob(
+      async (blob) => {
+        if (!blob) {
+          showToast("Failed to capture image.");
+          return;
+        }
+        await submitOcrFile(blob, "receipt-capture.jpg");
+      },
+      "image/jpeg",
+      0.92
+    );
   });
 
   const savedVoiceLang = localStorage.getItem("fintrack_voice_lang");
@@ -442,6 +786,23 @@ function setupIngest() {
   $("voice-language-select").addEventListener("change", (e) => {
     localStorage.setItem("fintrack_voice_lang", e.target.value);
   });
+
+  function voiceOutcomeToast(res, defaultPostedMsg, defaultQueuedMsg) {
+    if (res.status === "confirmed") {
+      showToast(defaultPostedMsg);
+      return;
+    }
+    if (shouldConfirm()) {
+      showToast(defaultQueuedMsg);
+      return;
+    }
+    const errs = res.validation?.errors || [];
+    showToast(
+      errs.length
+        ? `Sent to confirmation queue: ${errs.join(" ")}`
+        : "Sent to confirmation queue for review."
+    );
+  }
 
   $("voice-file-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -452,28 +813,11 @@ function setupIngest() {
       const lang = $("voice-language-select").value || "ta";
       fd.append("file", file);
       fd.append("language", lang);
+      fd.append("require_confirmation", shouldConfirm() ? "true" : "false");
       if (lang === "ta") fd.append("task", "translate");
       const res = await apiFetch("/api/ingest/voice", { method: "POST", body: fd });
       showIngestPreview(res);
-      showToast("Audio transcribed and queued for confirmation.");
-      await loadConfirmationsCount();
-    } catch (err) {
-      showToast(err.message);
-    }
-  });
-
-  $("voice-text-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      const res = await apiFetch("/api/ingest/voice-text", {
-        method: "POST",
-        body: JSON.stringify({
-          text: $("voice-text-input").value,
-          language: $("voice-language-select").value || "ta",
-        }),
-      });
-      showIngestPreview(res);
-      showToast("Voice transcript parsed and queued for confirmation.");
+      voiceOutcomeToast(res, "Audio transcribed and posted!", "Audio transcribed and queued for confirmation.");
       await loadConfirmationsCount();
     } catch (err) {
       showToast(err.message);
@@ -543,103 +887,31 @@ function setupIngest() {
     });
   }
 
-  // Microphone recording: Google Speech-to-Text (Web Speech API ta-IN) for Tamil -> English, Whisper for English
-  $("mic-record-btn").addEventListener("click", async () => {
-    if (!window.isSecureContext) {
-      const msg = "Microphone requires http://localhost:8000, http://127.0.0.1:8000, or HTTPS.";
-      $("mic-status").textContent = msg;
-      showToast(msg);
-      return;
+  function setFloatingVoiceUI(active, pillText = "") {
+    syncFloatingButtonUI(active, pillText);
+  }
+
+  function setVoiceActive(active, statusText = "") {
+    state.isVoiceCapturing = active;
+    $("mic-record-btn")?.classList.toggle("hidden", active);
+    $("mic-stop-btn")?.classList.toggle("hidden", !active);
+    if (statusText && $("mic-status")) {
+      $("mic-status").textContent = statusText;
     }
+    setFloatingVoiceUI(active, active ? (statusText || "Listening...") : "");
+  }
 
-    const lang = $("voice-language-select").value || "ta";
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  async function refreshAfterVoiceCapture() {
+    await loadConfirmationsCount();
+    if (state.activeView === "dashboard") await loadDashboard();
+    else if (state.activeView === "transactions") await loadTransactions();
+    else if (state.activeView === "confirmations") await loadConfirmations();
+  }
 
-    // Use Google Speech-to-Text (Web Speech API ta-IN) when Tamil is selected
-    if (lang === "ta" && SpeechRec) {
-      try {
-        const rec = new SpeechRec();
-        rec.lang = "ta-IN";
-        rec.continuous = true;
-        rec.interimResults = true;
-        state.speechRecognition = rec;
-        state.speechFinalText = "";
-        state.speechInterimText = "";
-
-        rec.onresult = (ev) => {
-          let finalStr = "";
-          let interimStr = "";
-          for (let i = 0; i < ev.results.length; i++) {
-            const res = ev.results[i];
-            if (res.isFinal) {
-              finalStr += res[0].transcript + " ";
-            } else {
-              interimStr += res[0].transcript + " ";
-            }
-          }
-          state.speechFinalText = finalStr.trim();
-          state.speechInterimText = interimStr.trim();
-          const preview = [state.speechFinalText, state.speechInterimText].filter(Boolean).join(" ");
-          $("mic-status").textContent = preview
-            ? `Google Speech (ta-IN): "${preview}"`
-            : "Listening in Tamil (ta-IN)...";
-        };
-
-        rec.onerror = (ev) => {
-          stopMicWave();
-          $("mic-stop-btn").classList.add("hidden");
-          $("mic-record-btn").classList.remove("hidden");
-          state.speechRecognition = null;
-          const msg = `Google Speech error (${ev.error}). Check mic permission/internet or use Upload Audio / Transcript Fallback.`;
-          $("mic-status").textContent = msg;
-          showToast(msg);
-        };
-
-        rec.onend = async () => {
-          stopMicWave();
-          $("mic-stop-btn").classList.add("hidden");
-          $("mic-record-btn").classList.remove("hidden");
-          state.speechRecognition = null;
-          const tamilTranscript = (state.speechFinalText || state.speechInterimText || "").trim();
-          if (!tamilTranscript) {
-            $("mic-status").textContent = "No Tamil speech captured. Try again or use Transcript Fallback.";
-            return;
-          }
-          $("mic-status").textContent = `Converting Tamil to English: "${tamilTranscript}"...`;
-          try {
-            const res = await apiFetch("/api/ingest/voice-text", {
-              method: "POST",
-              body: JSON.stringify({
-                text: tamilTranscript,
-                language: "ta",
-                voice_engine: "google-web-speech:ta-IN",
-              }),
-            });
-            showIngestPreview(res);
-            showToast("Tamil speech converted to English and queued.");
-            $("mic-status").textContent = `Tamil: "${res.original_transcript || tamilTranscript}" -> English: "${res.transcript}"`;
-            await loadConfirmationsCount();
-          } catch (err) {
-            $("mic-status").textContent = err.message;
-            showToast(err.message);
-          }
-        };
-
-        rec.start();
-        startMicWave("Listening (Tamil)...");
-        $("mic-record-btn").classList.add("hidden");
-        $("mic-stop-btn").classList.remove("hidden");
-        $("mic-status").textContent = "Listening in Tamil via Google Speech (ta-IN)... Speak now.";
-        return;
-      } catch (err) {
-        state.speechRecognition = null;
-        showToast("Google Speech init failed, falling back to audio recording: " + err.message);
-      }
-    }
-
+  async function startVoiceMediaRecorder() {
     if (!navigator.mediaDevices?.getUserMedia) {
-      const msg = "Microphone API unavailable in this browser. Open http://127.0.0.1:8000 in Chrome/Edge or use Transcript Fallback below.";
-      $("mic-status").textContent = msg;
+      const msg = "Microphone API unavailable in this browser. Open http://127.0.0.1:8000 in Chrome/Edge or upload an audio file below.";
+      if ($("mic-status")) $("mic-status").textContent = msg;
       showToast(msg);
       return;
     }
@@ -656,56 +928,181 @@ function setupIngest() {
       recorder.onstop = async () => {
         stopMicWave();
         stream.getTracks().forEach((t) => t.stop());
+        state.mediaRecorder = null;
         const actualType = recorder.mimeType || mimeType || "audio/webm";
         const ext = actualType.includes("mp4") ? "m4a" : actualType.includes("ogg") ? "ogg" : "webm";
         const blob = new Blob(state.recordedChunks, { type: actualType });
         const fd = new FormData();
-        const curLang = $("voice-language-select").value || "ta";
+        const curLang = $("voice-language-select")?.value || localStorage.getItem("fintrack_voice_lang") || "ta";
         fd.append("file", blob, `mic-recording.${ext}`);
         fd.append("language", curLang);
+        fd.append("require_confirmation", shouldConfirm() ? "true" : "false");
         if (curLang === "ta") fd.append("task", "translate");
-        $("mic-status").textContent =
-          curLang === "ta" ? "Converting Tamil audio to English..." : "Transcribing with Whisper...";
+        const procMsg = curLang === "ta" ? "Converting Tamil audio to English..." : "Transcribing audio...";
+        setVoiceActive(false, procMsg);
+        setFloatingVoiceUI(false, procMsg);
         try {
           const res = await apiFetch("/api/ingest/voice", { method: "POST", body: fd });
           showIngestPreview(res);
-          showToast("Voice recording queued for confirmation.");
-          $("mic-status").textContent = `Transcribed: "${res.transcript}"`;
-          await loadConfirmationsCount();
+          voiceOutcomeToast(res, "Voice recording posted!", "Voice recording queued for confirmation.");
+          if ($("mic-status")) $("mic-status").textContent = `Transcribed: "${res.transcript}"`;
+          setFloatingVoiceUI(false, "");
+          await refreshAfterVoiceCapture();
         } catch (err) {
-          $("mic-status").textContent = err.message;
+          if ($("mic-status")) $("mic-status").textContent = err.message;
+          setFloatingVoiceUI(false, "");
           showToast(err.message);
         }
       };
       recorder.start();
       startMicWave("Recording...", stream);
-      $("mic-record-btn").classList.add("hidden");
-      $("mic-stop-btn").classList.remove("hidden");
-      $("mic-status").textContent = "Recording... Speak merchant, item, amount, and date.";
+      setVoiceActive(true, "Recording... Speak item, amount, and merchant.");
     } catch (err) {
       const name = err?.name || "";
       let hint = `Microphone permission denied (${err.message}).`;
       if (name === "NotAllowedError" || name === "PermissionDeniedError") {
         hint =
-          "Microphone blocked: allow mic access in your browser's address-bar site settings, check Windows Settings > Privacy & security > Microphone, or open http://127.0.0.1:8000 in Chrome/Edge (IDE embedded browsers block mic). You can also use Upload Audio or Transcript Fallback below.";
+          "Microphone blocked: allow mic access in your browser's address-bar site settings, check Windows Settings > Privacy & security > Microphone, or upload an audio file below.";
       } else if (name === "NotFoundError") {
-        hint = "No microphone device detected. Plug in/enable a mic or use Upload Audio / Transcript Fallback below.";
+        hint = "No microphone device detected. Plug in/enable a mic or upload an audio file below.";
       }
-      $("mic-status").textContent = hint;
+      setVoiceActive(false, hint);
       showToast(hint);
     }
-  });
+  }
 
-  $("mic-stop-btn").addEventListener("click", () => {
+  async function startVoiceCapture() {
+    if (!window.isSecureContext) {
+      const msg = "Microphone requires http://localhost:8000, http://127.0.0.1:8000, or HTTPS.";
+      if ($("mic-status")) $("mic-status").textContent = msg;
+      showToast(msg);
+      return;
+    }
+
+    const lang = $("voice-language-select")?.value || localStorage.getItem("fintrack_voice_lang") || "ta";
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (lang === "ta" && SpeechRec) {
+      try {
+        const rec = new SpeechRec();
+        rec.lang = "ta-IN";
+        rec.continuous = true;
+        rec.interimResults = true;
+        state.speechRecognition = rec;
+        state.speechFinalText = "";
+        state.speechInterimText = "";
+        let fellBackToRecorder = false;
+
+        rec.onresult = (ev) => {
+          let finalStr = "";
+          let interimStr = "";
+          for (let i = 0; i < ev.results.length; i++) {
+            const res = ev.results[i];
+            if (res.isFinal) {
+              finalStr += res[0].transcript + " ";
+            } else {
+              interimStr += res[0].transcript + " ";
+            }
+          }
+          state.speechFinalText = finalStr.trim();
+          state.speechInterimText = interimStr.trim();
+          const preview = [state.speechFinalText, state.speechInterimText].filter(Boolean).join(" ");
+          const statusMsg = preview ? `Captured (Tamil): "${preview}"` : "Listening in Tamil...";
+          if ($("mic-status")) $("mic-status").textContent = statusMsg;
+          setFloatingVoiceUI(true, preview || "Listening (Tamil)...");
+        };
+
+        rec.onerror = async (ev) => {
+          stopMicWave();
+          state.speechRecognition = null;
+          if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "language-not-supported") {
+            fellBackToRecorder = true;
+            await startVoiceMediaRecorder();
+            return;
+          }
+          const msg = `Voice capture error (${ev.error}). Check mic permission/internet or upload an audio file below.`;
+          setVoiceActive(false, msg);
+          showToast(msg);
+        };
+
+        rec.onend = async () => {
+          if (fellBackToRecorder) return;
+          stopMicWave();
+          state.speechRecognition = null;
+          const tamilTranscript = (state.speechFinalText || state.speechInterimText || "").trim();
+          if (!tamilTranscript) {
+            setVoiceActive(false, "No Tamil speech captured. Try again or upload an audio file.");
+            return;
+          }
+          const convMsg = `Converting Tamil to English: "${tamilTranscript}"...`;
+          setVoiceActive(false, convMsg);
+          setFloatingVoiceUI(false, "Converting & saving...");
+          try {
+            const res = await apiFetch("/api/ingest/voice-text", {
+              method: "POST",
+              body: JSON.stringify({
+                text: tamilTranscript,
+                language: "ta",
+                voice_engine: "google-web-speech:ta-IN",
+                require_confirmation: shouldConfirm(),
+              }),
+            });
+            showIngestPreview(res);
+            voiceOutcomeToast(
+              res,
+              "Tamil speech converted to English and posted!",
+              "Tamil speech converted to English and queued."
+            );
+            if ($("mic-status")) {
+              $("mic-status").textContent = `Tamil: "${res.original_transcript || tamilTranscript}" -> English: "${res.transcript}"`;
+            }
+            setFloatingVoiceUI(false, "");
+            await refreshAfterVoiceCapture();
+          } catch (err) {
+            if ($("mic-status")) $("mic-status").textContent = err.message;
+            setFloatingVoiceUI(false, "");
+            showToast(err.message);
+          }
+        };
+
+        rec.start();
+        startMicWave("Listening (Tamil)...");
+        setVoiceActive(true, "Listening in Tamil... Speak now.");
+        return;
+      } catch {
+        state.speechRecognition = null;
+      }
+    }
+
+    await startVoiceMediaRecorder();
+  }
+
+  function stopVoiceCapture() {
     stopMicWave();
+    setVoiceActive(false);
     if (state.speechRecognition) {
       state.speechRecognition.stop();
     }
     if (state.mediaRecorder && state.mediaRecorder.state !== "inactive") {
       state.mediaRecorder.stop();
     }
-    $("mic-stop-btn").classList.add("hidden");
-    $("mic-record-btn").classList.remove("hidden");
+  }
+
+  // Microphone recording: Web Speech ta-IN for Tamil -> English (with MediaRecorder fallback), audio recording for English
+  $("mic-record-btn")?.addEventListener("click", startVoiceCapture);
+  $("mic-stop-btn")?.addEventListener("click", stopVoiceCapture);
+  $("floating-voice-btn")?.addEventListener("click", () => {
+    const mode = state.fabMode || localStorage.getItem("fintrack_fab_mode") || "voice";
+    if (mode === "camera") {
+      triggerCameraCapture();
+      return;
+    }
+    if (mode === "off") return;
+    if (state.isVoiceCapturing) {
+      stopVoiceCapture();
+    } else {
+      startVoiceCapture();
+    }
   });
 }
 
@@ -867,13 +1264,14 @@ async function loadTransactions() {
   }
 }
 
-function openEditModal(tx) {
+function openEditModal(tx, kind = "transaction") {
+  state.editTarget = { id: tx.id, kind };
   $("edit-tx-id").value = tx.id;
-  $("edit-tx-type").value = tx.type;
-  $("edit-tx-amount").value = Number(tx.amount).toFixed(2);
+  $("edit-tx-type").value = tx.type || "expense";
+  $("edit-tx-amount").value = Number(tx.amount || 0).toFixed(2);
   $("edit-tx-merchant").value = tx.merchant || "";
   $("edit-tx-item").value = tx.item || "";
-  $("edit-tx-date").value = tx.date || "";
+  $("edit-tx-date").value = tx.date || todayIsoStr();
   $("edit-tx-category").value = tx.category || "Uncategorized";
   $("edit-tx-subcategory").value = tx.subcategory || "General";
   $("edit-tx-description").value = tx.description || "";
@@ -906,8 +1304,10 @@ function setupTransactionsAndRules() {
   $("edit-tx-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = $("edit-tx-id").value;
+    const isConfirmation = state.editTarget?.kind === "confirmation";
+    const endpoint = isConfirmation ? `/api/confirmations/${id}` : `/api/transactions/${id}`;
     try {
-      await apiFetch(`/api/transactions/${id}`, {
+      const updated = await apiFetch(endpoint, {
         method: "PATCH",
         body: JSON.stringify({
           type: $("edit-tx-type").value,
@@ -921,8 +1321,26 @@ function setupTransactionsAndRules() {
         }),
       });
       $("edit-modal").classList.add("hidden");
-      showToast("Transaction updated.");
-      await loadTransactions();
+      showToast(isConfirmation ? "Draft updated." : "Transaction updated.");
+
+      if (isConfirmation && state.latestCapture?.confirmation?.id === id) {
+        state.latestCapture.confirmation = updated;
+        state.latestCapture.validation = {
+          is_valid: !(updated.errors || []).length,
+          errors: updated.errors || [],
+          warnings: updated.warnings || [],
+          duplicates: updated.duplicates || [],
+        };
+        showIngestPreview(state.latestCapture);
+      } else if (!isConfirmation && state.latestCapture?.transaction?.id === id) {
+        state.latestCapture.transaction = updated;
+        state.latestCapture.validation = null;
+        showIngestPreview(state.latestCapture);
+      }
+
+      if (state.activeView === "transactions") await loadTransactions();
+      if (state.activeView === "confirmations") await loadConfirmations();
+      if (state.activeView === "dashboard") await loadDashboard();
     } catch (err) {
       showToast(err.message);
     }
@@ -1061,6 +1479,12 @@ function setupTransactionsAndRules() {
       if (state.user) state.user.ai_mode = payload.ai_mode;
       syncCurrencyUI();
     }
+    if (payload.fab_mode) {
+      state.fabMode = payload.fab_mode;
+      localStorage.setItem("fintrack_fab_mode", payload.fab_mode);
+      if (state.user) state.user.fab_mode = payload.fab_mode;
+      syncCurrencyUI();
+    }
     try {
       const updated = await apiFetch("/api/auth/settings", {
         method: "PATCH",
@@ -1075,6 +1499,10 @@ function setupTransactionsAndRules() {
         state.aiMode = updated.ai_mode;
         localStorage.setItem("fintrack_ai_mode", updated.ai_mode);
       }
+      if (updated.fab_mode) {
+        state.fabMode = updated.fab_mode;
+        localStorage.setItem("fintrack_fab_mode", updated.fab_mode);
+      }
       $("user-name-label").textContent = updated.name || "User";
       syncCurrencyUI();
       if (state.activeView === "dashboard") await loadDashboard();
@@ -1083,7 +1511,7 @@ function setupTransactionsAndRules() {
       if (state.activeView === "assistant") await loadAssistantStatus();
       showToast(toastMessage);
     } catch (err) {
-      showToast(payload.currency || payload.ai_mode ? `${toastMessage} (restart server to persist in DB)` : err.message);
+      showToast(payload.currency || payload.ai_mode || payload.fab_mode ? `${toastMessage} (restart server to persist in DB)` : err.message);
     }
   }
 
@@ -1094,16 +1522,22 @@ function setupTransactionsAndRules() {
         name: $("settings-name").value.trim(),
         currency: $("settings-currency").value,
         ai_mode: $("settings-ai-mode").value,
+        fab_mode: $("settings-fab-mode").value,
       },
       "Settings saved."
     );
+  });
+
+  $("refresh-settings-status-btn")?.addEventListener("click", async () => {
+    await Promise.all([loadHealth(), loadEngines(), loadAssistantStatus()]);
+    showToast("Service status refreshed.");
   });
 
   $("assistant-mode-select")?.addEventListener("change", async (e) => {
     const mode = e.target.value;
     await saveUserSettings(
       { ai_mode: mode },
-      mode === "qwen" ? "Switched AI Assistant to Qwen 2.5 (Ollama)" : "Switched AI Assistant to Python mode"
+      mode === "qwen" ? "Switched AI Assistant to AI Model Mode" : "Switched AI Assistant to Standard Mode"
     );
   });
 
@@ -1356,15 +1790,31 @@ async function loadAssistantStatus() {
       apiFetch("/api/assistant/suggestions"),
     ]);
     const badge = $("assistant-ollama-badge");
-    if (status.ollama_running && status.qwen_ready) {
-      badge.className = "badge badge-healthy";
-      badge.textContent = `Ollama Ready (${status.active_qwen_model})`;
-    } else if (status.ollama_running) {
-      badge.className = "badge badge-warning";
-      badge.textContent = "Ollama Running (qwen2.5 not pulled)";
-    } else {
-      badge.className = "badge badge-warning";
-      badge.textContent = "Ollama Offline (Python fallback active)";
+    const aiLive = Boolean(status.ollama_running && status.qwen_ready);
+    if (badge) {
+      if (aiLive) {
+        badge.className = "badge badge-healthy";
+        badge.textContent = "AI Model Live";
+      } else if (status.ollama_running) {
+        badge.className = "badge badge-warning";
+        badge.textContent = "AI Service Standby";
+      } else {
+        badge.className = "badge badge-warning";
+        badge.textContent = "AI Offline (Standard Mode Active)";
+      }
+    }
+
+    setLiveStatusPill(
+      $("settings-ai-status"),
+      aiLive,
+      aiLive ? "Live" : status.ollama_running ? "Standby" : "Offline"
+    );
+    if ($("settings-ai-desc")) {
+      $("settings-ai-desc").textContent = aiLive
+        ? "AI conversational assistant is online"
+        : status.ollama_running
+          ? "AI host reachable; standard mode active"
+          : "AI model offline; fast standard mode active";
     }
 
     const chips = $("assistant-chips");
@@ -1449,7 +1899,7 @@ function createAssistantLoader(mode) {
     setTimeout(() => {
       if (labelEl) {
         labelEl.textContent =
-          mode === "qwen" ? "Generating answer with Qwen 2.5..." : "Formatting response...";
+          mode === "qwen" ? "Generating AI answer..." : "Formatting response...";
       }
     }, 1350),
   ];

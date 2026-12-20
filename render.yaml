@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: fintrack-ai-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.10.14
+      - key: ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: USE_MOCK_DB
+        value: "false"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: fintrack_ai
+      - key: CORS_ORIGINS
+        value: "*"

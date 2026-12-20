@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo import DESCENDING
 
 from app.database import get_db, serialize_doc
-from app.schemas import ConfirmationApproveRequest
+from app.schemas import ConfirmationApproveRequest, TransactionUpdateRequest
 from app.security import get_current_user
+from app.services.classifier import normalize_merchant_key
 from app.services.orchestrator import approve_confirmation_item
+from app.services.validator import validate_and_check_duplicates
 
 router = APIRouter(prefix="/api/confirmations", tags=["Confirmations"])
 
@@ -87,6 +89,51 @@ async def approve_confirmation(
         overrides=overrides,
         save_merchant_mapping=bool(save_map),
     )
+
+
+@router.patch("/{confirmation_id}")
+async def update_pending_confirmation(
+    confirmation_id: str,
+    payload: TransactionUpdateRequest,
+    db: Any = Depends(get_db),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    conf = await db["pending_confirmations"].find_one(
+        {"_id": confirmation_id, "user_id": current_user["id"]}
+    )
+    if not conf:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pending confirmation not found.",
+        )
+    if conf.get("status") != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Confirmation is already {conf.get('status')}.",
+        )
+
+    updates = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if "merchant" in updates:
+        updates["merchant"] = updates["merchant"].strip()
+        updates["merchant_key"] = normalize_merchant_key(updates["merchant"])
+    if "amount" in updates:
+        updates["amount"] = round(float(updates["amount"]), 2)
+
+    merged = {**conf, **updates}
+    validation = await validate_and_check_duplicates(db, current_user["id"], merged)
+    if not validation["is_valid"]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="; ".join(validation["errors"]),
+        )
+
+    updates["errors"] = validation["errors"]
+    updates["warnings"] = validation["warnings"]
+    updates["duplicates"] = validation["duplicates"]
+    updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db["pending_confirmations"].update_one({"_id": confirmation_id}, {"$set": updates})
+    updated = await db["pending_confirmations"].find_one({"_id": confirmation_id})
+    return serialize_doc(updated) or {}
 
 
 @router.post("/{confirmation_id}/reject")
