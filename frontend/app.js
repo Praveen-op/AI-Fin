@@ -371,7 +371,7 @@ function setLiveStatusPill(pillEl, isLive, labelText) {
 async function loadEngines() {
   try {
     const res = await apiFetch("/api/ingest/engines");
-    const ocrLive = Boolean(res.ocr?.native_ocria_ready);
+    const ocrLive = Boolean(res.ocr?.native_ocria_ready || res.ocr?.tesseract_available);
     const voiceLive = Boolean(res.voice?.audio_decode_ready);
 
     setLiveStatusPill($("settings-ocr-status"), ocrLive, ocrLive ? "Live" : "Fallback Ready");
