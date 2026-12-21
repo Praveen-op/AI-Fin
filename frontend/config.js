@@ -1,5 +1,6 @@
-const isLocalHost =
-  window.location.hostname === "127.0.0.1" ||
-  window.location.hostname === "localhost";
+const host = window.location.hostname || "";
+const isStaticVercelHost = host.endsWith(".vercel.app");
 
-window.FINTRACK_API_BASE = isLocalHost ? "" : "https://ai-fin-6pmu.onrender.com";
+// On static Vercel hosting, forward API calls to the Render backend;
+// on localhost or self-hosted EC2 (same-origin SPA + FastAPI), use "".
+window.FINTRACK_API_BASE = isStaticVercelHost ? "https://ai-fin-6pmu.onrender.com" : "";
