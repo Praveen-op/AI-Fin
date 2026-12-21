@@ -34,6 +34,13 @@ function $(id) {
   return document.getElementById(id);
 }
 
+function isMobileDevice() {
+  return (
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
+    Boolean(window.matchMedia?.("(pointer: coarse)")?.matches)
+  );
+}
+
 function showToast(msg) {
   const el = $("toast");
   el.textContent = msg;
@@ -833,7 +840,7 @@ function setupIngest() {
     waveLabel.textContent = labelText || "Listening...";
     waveBox.classList.remove("hidden");
 
-    if (stream && (window.AudioContext || window.webkitAudioContext)) {
+    if (!isMobileDevice() && stream && (window.AudioContext || window.webkitAudioContext)) {
       waveBox.classList.remove("css-animated");
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -932,6 +939,10 @@ function setupIngest() {
         const actualType = recorder.mimeType || mimeType || "audio/webm";
         const ext = actualType.includes("mp4") ? "m4a" : actualType.includes("ogg") ? "ogg" : "webm";
         const blob = new Blob(state.recordedChunks, { type: actualType });
+        if (!blob.size) {
+          setVoiceActive(false, "No audio recorded. Please speak clearly before stopping.");
+          return;
+        }
         const fd = new FormData();
         const curLang = $("voice-language-select")?.value || localStorage.getItem("fintrack_voice_lang") || "ta";
         fd.append("file", blob, `mic-recording.${ext}`);
@@ -980,18 +991,21 @@ function setupIngest() {
     }
 
     const lang = $("voice-language-select")?.value || localStorage.getItem("fintrack_voice_lang") || "ta";
+    const isTa = lang === "ta";
+    const langLabel = isTa ? "Tamil" : "English";
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-    if (lang === "ta" && SpeechRec) {
+    if (SpeechRec) {
       try {
         const rec = new SpeechRec();
-        rec.lang = "ta-IN";
-        rec.continuous = true;
+        rec.lang = isTa ? "ta-IN" : "en-IN";
+        rec.continuous = !isMobileDevice();
         rec.interimResults = true;
         state.speechRecognition = rec;
         state.speechFinalText = "";
         state.speechInterimText = "";
         let fellBackToRecorder = false;
+        let speechErrored = false;
 
         rec.onresult = (ev) => {
           let finalStr = "";
@@ -1007,54 +1021,71 @@ function setupIngest() {
           state.speechFinalText = finalStr.trim();
           state.speechInterimText = interimStr.trim();
           const preview = [state.speechFinalText, state.speechInterimText].filter(Boolean).join(" ");
-          const statusMsg = preview ? `Captured (Tamil): "${preview}"` : "Listening in Tamil...";
+          const statusMsg = preview ? `Captured (${langLabel}): "${preview}"` : `Listening in ${langLabel}...`;
           if ($("mic-status")) $("mic-status").textContent = statusMsg;
-          setFloatingVoiceUI(true, preview || "Listening (Tamil)...");
+          setFloatingVoiceUI(true, preview || `Listening (${langLabel})...`);
         };
 
         rec.onerror = async (ev) => {
           stopMicWave();
           state.speechRecognition = null;
-          if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "language-not-supported") {
+          if (
+            ev.error === "network" ||
+            ev.error === "service-not-allowed" ||
+            ev.error === "language-not-supported" ||
+            ev.error === "audio-capture"
+          ) {
             fellBackToRecorder = true;
+            setVoiceActive(false, "Switching to audio recorder...");
+            await new Promise((r) => setTimeout(r, 180));
             await startVoiceMediaRecorder();
             return;
           }
-          const msg = `Voice capture error (${ev.error}). Check mic permission/internet or upload an audio file below.`;
+          speechErrored = true;
+          const msg =
+            ev.error === "not-allowed" || ev.error === "permission-denied"
+              ? "Microphone blocked: tap the lock/site-settings icon in your browser address bar to allow Microphone."
+              : ev.error === "no-speech"
+                ? `No ${langLabel} speech heard. Tap mic and speak closer to your phone.`
+                : `Voice capture error (${ev.error}). Try again or upload an audio file below.`;
           setVoiceActive(false, msg);
           showToast(msg);
         };
 
         rec.onend = async () => {
-          if (fellBackToRecorder) return;
+          if (fellBackToRecorder || speechErrored) return;
           stopMicWave();
           state.speechRecognition = null;
-          const tamilTranscript = (state.speechFinalText || state.speechInterimText || "").trim();
-          if (!tamilTranscript) {
-            setVoiceActive(false, "No Tamil speech captured. Try again or upload an audio file.");
+          const spokenTranscript = (state.speechFinalText || state.speechInterimText || "").trim();
+          if (!spokenTranscript) {
+            setVoiceActive(false, `No ${langLabel} speech captured. Try again or upload an audio file.`);
             return;
           }
-          const convMsg = `Converting Tamil to English: "${tamilTranscript}"...`;
+          const convMsg = isTa
+            ? `Converting Tamil to English: "${spokenTranscript}"...`
+            : `Parsing "${spokenTranscript}"...`;
           setVoiceActive(false, convMsg);
-          setFloatingVoiceUI(false, "Converting & saving...");
+          setFloatingVoiceUI(false, isTa ? "Converting & saving..." : "Saving...");
           try {
             const res = await apiFetch("/api/ingest/voice-text", {
               method: "POST",
               body: JSON.stringify({
-                text: tamilTranscript,
-                language: "ta",
-                voice_engine: "google-web-speech:ta-IN",
+                text: spokenTranscript,
+                language: isTa ? "ta" : "en",
+                voice_engine: isTa ? "google-web-speech:ta-IN" : "browser-speech:en-IN",
                 require_confirmation: shouldConfirm(),
               }),
             });
             showIngestPreview(res);
             voiceOutcomeToast(
               res,
-              "Tamil speech converted to English and posted!",
-              "Tamil speech converted to English and queued."
+              isTa ? "Tamil speech converted to English and posted!" : "Voice entry posted!",
+              isTa ? "Tamil speech converted to English and queued." : "Voice entry queued for confirmation."
             );
             if ($("mic-status")) {
-              $("mic-status").textContent = `Tamil: "${res.original_transcript || tamilTranscript}" -> English: "${res.transcript}"`;
+              $("mic-status").textContent = isTa
+                ? `Tamil: "${res.original_transcript || spokenTranscript}" -> English: "${res.transcript}"`
+                : `Parsed: "${res.transcript}"`;
             }
             setFloatingVoiceUI(false, "");
             await refreshAfterVoiceCapture();
@@ -1066,8 +1097,8 @@ function setupIngest() {
         };
 
         rec.start();
-        startMicWave("Listening (Tamil)...");
-        setVoiceActive(true, "Listening in Tamil... Speak now.");
+        startMicWave(`Listening (${langLabel})...`);
+        setVoiceActive(true, `Listening in ${langLabel}... Speak now.`);
         return;
       } catch {
         state.speechRecognition = null;
@@ -1568,7 +1599,7 @@ function setupTransactionsAndRules() {
     waveLabel.textContent = labelText || "Listening...";
     waveBox.classList.remove("hidden");
 
-    if (stream && (window.AudioContext || window.webkitAudioContext)) {
+    if (!isMobileDevice() && stream && (window.AudioContext || window.webkitAudioContext)) {
       waveBox.classList.remove("css-animated");
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1718,7 +1749,7 @@ function setupTransactionsAndRules() {
       try {
         const rec = new SpeechRec();
         rec.lang = lang === "ta" ? "ta-IN" : "en-IN";
-        rec.continuous = true;
+        rec.continuous = !isMobileDevice();
         rec.interimResults = true;
         state.askRec = rec;
         state.askListening = true;
@@ -1726,12 +1757,13 @@ function setupTransactionsAndRules() {
         let finalText = "";
         let interimText = "";
         let fellBackToRecorder = false;
+        let speechErrored = false;
 
         const btn = $("assistant-voice-btn");
         btn.textContent = "Stop & Ask";
         btn.classList.remove("btn-secondary");
         btn.classList.add("btn-danger");
-        startAssistantWave(`Listening (${lang === "ta" ? "Tamil" : "English"})... Click Stop & Ask when done`);
+        startAssistantWave(`Listening (${lang === "ta" ? "Tamil" : "English"})... Speak now`);
 
         rec.onresult = (ev) => {
           let f = "";
@@ -1749,20 +1781,30 @@ function setupTransactionsAndRules() {
 
         rec.onerror = async (ev) => {
           state.askRec = null;
-          if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "language-not-supported") {
-            // Brave/offline blocks Google Web Speech -> transparently switch to MediaRecorder + backend Whisper/STT
+          if (
+            ev.error === "network" ||
+            ev.error === "service-not-allowed" ||
+            ev.error === "language-not-supported" ||
+            ev.error === "audio-capture"
+          ) {
             fellBackToRecorder = true;
             resetAssistantVoiceUI();
+            await new Promise((r) => setTimeout(r, 180));
             await startAssistantMediaRecorder(lang);
             return;
           }
+          speechErrored = true;
           resetAssistantVoiceUI();
-          showToast(`Voice capture error: ${ev.error}`);
+          const errHint =
+            ev.error === "not-allowed" || ev.error === "permission-denied"
+              ? "Microphone permission denied. Allow mic in browser site settings."
+              : `Voice capture error: ${ev.error}`;
+          showToast(errHint);
         };
 
         rec.onend = async () => {
           state.askRec = null;
-          if (fellBackToRecorder) return;
+          if (fellBackToRecorder || speechErrored) return;
           resetAssistantVoiceUI();
           const captured = ($("assistant-input").value || finalText || interimText).trim();
           if (captured) {
